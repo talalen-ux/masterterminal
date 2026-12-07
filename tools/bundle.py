@@ -21,7 +21,7 @@ def assemble(dataset: str) -> str:
         "/* EMBED_DATA */": dataset,
         "/* EMBED_LIVE */": "\n".join(read(n) for n in ("live.js", "live-structure.js", "market-ui.js")),
         "/* EMBED_APP */": read("app.js"),
-        "/* EMBED_BRIDGE */": read("bridge.js"),
+        "/* EMBED_BRIDGE */": "\n".join(read(n) for n in ("matrix-core.js", "matrix.js", "bridge.js")),
     }
     for marker, text in parts.items():
         if marker not in page:

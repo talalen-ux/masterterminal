@@ -91,6 +91,31 @@ footer{background:rgba(7,6,26,.9);border-top:1px solid var(--border)}
 @media(max-width:780px){.layout{display:flex}.bridge-stage{grid-template-columns:1fr;padding:8px;gap:10px}.viewscreen{order:-1}#console-left,#console-right{grid-template-columns:repeat(2,minmax(0,1fr))}#console-right{grid-column:auto}
  .deck-bar{padding:6px 8px;gap:8px}#navigation{flex-wrap:nowrap;overflow-x:auto;flex-basis:100%;order:3}.deck-clock{font-size:13px}.workspace{padding:10px}.floor{display:none}.viewscreen{clip-path:none}}
 @media(max-width:460px){#console-left,#console-right{grid-template-columns:1fr}}
+
+/* Sector Matrix */
+.mx-bar{display:grid;gap:6px;margin-bottom:12px}
+.mx-row{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.mx-label{font:9px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--soft);width:82px}
+.mx-row button{font:10px var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:4px 8px;color:var(--accent);border-color:#1f6b4a;background:rgba(57,245,162,.08)}
+.mx-row button b{font-weight:600;color:var(--text);margin-left:3px}
+.mx-row button.active{background:var(--accent);color:#04160d;border-color:var(--accent);box-shadow:0 0 12px rgba(57,245,162,.45)}.mx-row button.active b{color:#04160d}
+.mx-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-bottom:12px}
+.mx-card{display:grid;gap:5px;text-align:left;padding:9px 10px;border:1px solid var(--line);background:rgba(13,11,42,.92);border-radius:3px;min-width:0}
+.mx-card:hover{border-color:var(--cyan)}.mx-card.active{border-color:var(--cyan);box-shadow:0 0 14px rgba(63,216,255,.35)}
+.mx-card-head{display:flex;justify-content:space-between;gap:6px;font:600 11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--text)}
+.mx-card-head em{font-style:normal;color:var(--accent)}
+.mx-card-states{display:flex;flex-wrap:wrap;gap:4px}
+.mx-card-names{font:10px var(--mono);color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx-chip{display:inline-block;font:9px var(--mono);letter-spacing:.06em;padding:2px 6px;border-radius:2px;border:1px solid transparent;white-space:nowrap}
+.mx-legend{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:10px}
+.s2{background:rgba(57,245,162,.85);color:#04160d}.s1{background:rgba(57,245,162,.28);color:#b9ffe0}.s0{background:rgba(115,119,176,.22);color:var(--mute)}
+.sm1{background:rgba(255,107,143,.28);color:#ffd0dc}.sm2{background:rgba(255,107,143,.88);color:#2a0410}.na{background:transparent;color:var(--soft);border-color:var(--border)}
+.mx-table td.mx-cell{text-align:center;font:11px var(--mono);padding:6px 4px;min-width:34px;border-left:1px solid rgba(7,6,26,.9)}
+.mx-table th{text-align:left}.mx-table td{vertical-align:middle}
+@media(max-width:780px){.mx-label{width:100%}.mx-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.mx-row .pill{white-space:normal}
+.mx-card-states .mx-chip{white-space:normal}
+@media(max-width:780px){.mx-legend{font-size:9px}.panel-head{min-width:0}.mx-table th,.mx-table td{padding:6px 6px}}
 </style>
 </head>
 <body class="bridge">
@@ -504,13 +529,14 @@ const available=(id,at)=>{
 };
 const marketNames={BTCUSDT:'BTC',ETHUSDT:'ETH',LTCUSDT:'LTC',SP500:'SPX',NASDAQCOM:'NASDAQ',DCOILWTICO:'WTI',DEXUSEU:'EUR/USD',DGS10:'US10Y',VIX:'VIX',STABLE:'STABLE',DOM:'DOM*'};
 const groups=[
- ['Market',['Global Observatory','DEFCON','Deep Cheap','Pairs Matrix']],
+ ['Market',['Global Observatory','Sector Matrix','DEFCON','Deep Cheap','Pairs Matrix']],
  ['Research',['Fractal DNA','Market Clock','Dynamic Stochastic','Market Memory','Atom Valuation']],
  ['Review',['Conditional Scenarios','Asymmetry Scanner','Truth Ledger']]
 ];
-const icons=['◫','◈','◒','⋮','◇','◷','∿','▤','⊙','⑂','⇅','≡'];
+const icons=['◫','▦','◈','◒','⋮','◇','◷','∿','▤','⊙','⑂','⇅','≡'];
 const pageMeta={
  'Global Observatory':['MARKET WORKSPACE','Cross-asset structure and historical replay'],
+ 'Sector Matrix':['HYPERLIQUID MARKETS','Momentum state per timeframe for every listed sector, with engine labels and pairs'],
  'DEFCON':['MACRO RISK','Volatility, equity momentum and rate pressure'],
  'Deep Cheap':['RELATIVE VALUATION','Historical percentiles for aligned price ratios'],
  'Pairs Matrix':['RELATIVE MARKETS','Common-date ratios and return correlations'],
@@ -527,6 +553,7 @@ const maxDate=Object.values(M).map(a=>last(a.bars)[0]).sort().at(-1);
 const state={live:false,page:'Global Observatory',market:'BTCUSDT',compare:'VIX',date:last(M.BTCUSDT.bars)[0],range:90,interval:'1D',cross:null,pairA:'ETHUSDT',pairB:'BTCUSDT',ledger:'RFSD',sort:'percentile',filter:''};
 $('#asof').value=state.date;
 $('#asof').max=maxDate;
+const extraPages={}; // workspaces registered by later scripts: page name -> function returning body HTML
 const layouts={
  'Market Clock':'clock','Dynamic Stochastic':'dsp','Market Memory':'memory',
  'Atom Valuation':'atom','Fractal DNA':'dna','Conditional Scenarios':'scenarios'
@@ -731,6 +758,8 @@ function render(){
   else if(state.page==='Deep Cheap'||state.page==='Pairs Matrix')body=pairs(state.page==='Deep Cheap');
   else if(state.page==='Asymmetry Scanner')body=asymmetry();
   else if(state.page==='Truth Ledger')body=ledger();
+  else if(state.page in extraPages)body=extraPages[state.page]();
+  else if(state.page==='Sector Matrix')body=panel('Sector Matrix',empty('Workspace is loading.'));
   else{
     const kind=layouts[state.page];
     body=panel(state.page,kind==='scenarios'?scenarioBody(state.market,true):'<div id="live-analytics">'+clockBody(kind)+'</div>',
@@ -870,6 +899,356 @@ window.addEventListener('pageshow',e=>{if(e.persisted&&state.live)setLive(true);
 setLive(true);
 </script>
 <script>'use strict';
+/* Sector Matrix core: pure functions, no DOM and no network.
+   Universe = markets listed on Hyperliquid (main exchange + builder exchanges).
+   All definitions here are this project's own; they are screening labels, not validated signals.
+
+   Rungs. Hyperliquid serves 1h and 1d candles (among others). Other rungs are aggregated
+   from CLOSED bars: 2H/3H/4H/6H/12H from 1h, 2D/3D from 1d. Buckets are anchored to the
+   UTC epoch so a rung bar is the same for every market.
+
+   Momentum state per rung, from closed rung bars c[0..n]:
+     r_i   = ln(c_i / c_{i-1})
+     sigma = stdev(r) over the last 50 bars (needs at least 20)
+     m     = (r_n + r_{n-1} + r_{n-2}) / (sigma * sqrt(3))      3-bar move in volatility units
+     a     = m - m computed 3 bars earlier                       change in that move
+   States:  SURGING m >= 1.5 | BUILDING 0.5 <= m < 1.5 | QUIET |m| < 0.5 | FADING -1.5 < m <= -0.5 | BREAKING m <= -1.5
+   Arrow:   up if a > 0.25, down if a < -0.25, flat otherwise.
+
+   Engines (labels only):
+     TREND     state SURGING/BUILDING with close > EMA20 > EMA50  (long side), mirrored for short
+     BREAKOUT  close at a new 55-bar closing high (long) / 55-bar low (short)
+     REVERSAL  state BREAKING with RSI14 < 30 (long idea) / SURGING with RSI14 > 70 (short idea)
+*/
+const MatrixCore=(function(){
+  const HOUR=3600000, DAY=86400000;
+  const RUNGS=[
+    {id:'1H',base:'1h',ms:HOUR},{id:'2H',base:'1h',ms:2*HOUR},{id:'3H',base:'1h',ms:3*HOUR},{id:'4H',base:'1h',ms:4*HOUR},
+    {id:'6H',base:'1h',ms:6*HOUR},{id:'12H',base:'1h',ms:12*HOUR},{id:'1D',base:'1d',ms:DAY},{id:'2D',base:'1d',ms:2*DAY},{id:'3D',base:'1d',ms:3*DAY}
+  ];
+  const STATES=['SURGING','BUILDING','QUIET','FADING','BREAKING'];
+
+  // ---- classification of Hyperliquid symbols (own grouping; unknown names fall into an explicit "other" bucket)
+  const SETS={
+    'Mega Tech':['AAPL','MSFT','GOOGL','GOOG','AMZN','META','NVDA','TSLA','NFLX'],
+    'Semiconductors':['AMD','INTC','MU','TSM','AVGO','QCOM','ARM','ASML','SMCI','MRVL'],
+    'Crypto equities':['COIN','MSTR','HOOD','CRCL','MARA','RIOT','GLXY','SBET','BMNR'],
+    'Software & AI':['PLTR','ORCL','CRM','ADBE','SNOW','NOW','UBER','SHOP','RDDT','APP','CRWV','IBM'],
+    'Finance & other':['JPM','BAC','GS','V','MA','BRK','WMT','COST','DIS','BA','XOM','LLY','UNH','BABA','NKE','GME','PYPL'],
+    'Indices':['XYZ100','SPX','SP500','US500','US100','NDX','NAS100','USTECH','DJI','US30','RUT','US2000','VIX','DXY','JP225','GER40','UK100','HK50','KR200','USA500','MAG7','SEMIS'],
+    'Commodities':['GOLD','XAU','SILVER','XAG','PLATINUM','XPT','PALLADIUM','XPD','COPPER','OIL','WTI','CL','BRENT','BRENTOIL','NATGAS','NG','URANIUM','WHEAT','CORN','PAXG'],
+    'FX':['EUR','GBP','JPY','CHF','AUD','CAD','NZD','CNH','MXN','EURUSD','GBPUSD','USDJPY','USDCHF','AUDUSD','USDCAD','NZDUSD','USDCNH','USDMXN','USDKRW','USDTRY','USDBRL','USDINR'],
+    'Crypto majors':['BTC','ETH','SOL','BNB','XRP'],
+    'Layer 1 & 2':['ADA','AVAX','SUI','APT','NEAR','TON','TRX','DOT','ATOM','SEI','TIA','INJ','ARB','OP','POL','MATIC','STRK','ZK','BERA','MON','HBAR','ALGO','ICP','KAS','LTC','BCH','ETC','XLM','ZEC','XMR','S','MNT','SONIC'],
+    'DeFi':['HYPE','UNI','AAVE','LINK','MKR','CRV','LDO','PENDLE','ENA','JUP','DYDX','GMX','SNX','COMP','ONDO','MORPHO','ETHFI','EIGEN','RAY','JTO','PUMP','ASTER','LIT','SKY','SYRUP'],
+    'AI & data':['TAO','FET','RENDER','RNDR','WLD','VIRTUAL','AI16Z','GRASS','IO','AIXBT','KAITO','ARKM','ZRO','PYTH','FIL','AR','GRT'],
+    'Memes':['DOGE','SHIB','PEPE','WIF','BONK','FLOKI','FARTCOIN','POPCAT','TRUMP','MELANIA','PENGU','MOODENG','BRETT','SPX6900','PNUT','GOAT','TURBO','NEIRO','MEW','BOME','kPEPE','kSHIB','kBONK','kFLOKI','kNEIRO','HPOS','PURR','CHILLGUY','USELESS']
+  };
+  const CLASS_OF={'Mega Tech':'Stocks','Semiconductors':'Stocks','Crypto equities':'Stocks','Software & AI':'Stocks','Finance & other':'Stocks','Other listed':'Stocks',
+    'Indices':'Indices','Commodities':'Commodities','FX':'FX','Crypto majors':'Crypto','Layer 1 & 2':'Crypto','DeFi':'Crypto','AI & data':'Crypto','Memes':'Crypto','Other crypto':'Crypto'};
+  const LOOKUP=new Map();
+  for(const [group,names] of Object.entries(SETS))for(const n of names)LOOKUP.set(n.toUpperCase(),group);
+
+  /** coin is the Hyperliquid name: "BTC" on the main exchange, "dex:NAME" on a builder exchange. */
+  function classify(coin){
+    const parts=String(coin).split(':'), dex=parts.length>1?parts[0]:'', bare=(parts.at(-1)||'').replace(/-?(USD[TC]?|PERP)$/i,'')||parts.at(-1);
+    const group=LOOKUP.get(bare.toUpperCase())||LOOKUP.get(parts.at(-1).toUpperCase())||(dex?'Other listed':'Other crypto');
+    return {coin,dex,name:bare,group,assetClass:CLASS_OF[group]};
+  }
+
+  // ---- Hyperliquid payloads
+  /** metaAndAssetCtxs -> [{coin,mark,prev,change,volume,funding,oi}], delisted and zero-volume rows dropped. */
+  function parseUniverse(payload,dex){
+    if(!Array.isArray(payload)||!payload[0]?.universe||!Array.isArray(payload[1]))return [];
+    const out=[];
+    payload[0].universe.forEach((u,i)=>{
+      const c=payload[1][i];if(!u?.name||u.isDelisted||!c)return;
+      const mark=Number(c.markPx??c.midPx), prev=Number(c.prevDayPx), volume=Number(c.dayNtlVlm);
+      if(!(mark>0)||!(volume>0))return;
+      const coin=dex&&!u.name.includes(':')?dex+':'+u.name:u.name;
+      out.push({coin,mark,prev,change:prev>0?100*(mark/prev-1):null,volume,funding:Number(c.funding),oi:Number(c.openInterest)*mark,maxLeverage:u.maxLeverage??null});
+    });
+    return out;
+  }
+  /** candleSnapshot -> [[t,o,h,l,c,v]] ascending, numeric, deduplicated; malformed rows dropped. */
+  function parseCandles(payload){
+    if(!Array.isArray(payload))return [];
+    const m=new Map();
+    for(const k of payload){
+      const row=[Number(k.t),Number(k.o),Number(k.h),Number(k.l),Number(k.c),Number(k.v)];
+      if(row.slice(0,5).every(x=>Number.isFinite(x)&&x>0)&&row[2]>=row[3])m.set(row[0],row);
+    }
+    return [...m.values()].sort((a,b)=>a[0]-b[0]);
+  }
+  /** Keep only bars that have fully closed at `now`. */
+  const closed=(bars,ms,now)=>bars.filter(b=>b[0]+ms<=now);
+  /** Aggregate base bars into `ms` buckets anchored at the UTC epoch; a bucket missing its first or last base bar is dropped. */
+  function aggregate(bars,baseMs,ms){
+    if(ms===baseMs)return bars;
+    const per=ms/baseMs, buckets=new Map();
+    for(const b of bars){const k=Math.floor(b[0]/ms)*ms;(buckets.get(k)||buckets.set(k,[]).get(k)).push(b);}
+    const out=[];
+    for(const [k,g] of buckets){
+      if(g.length<per||g[0][0]!==k||g.at(-1)[0]!==k+ms-baseMs)continue; // incomplete bucket: skip rather than guess
+      out.push([k,g[0][1],Math.max(...g.map(x=>x[2])),Math.min(...g.map(x=>x[3])),g.at(-1)[4],g.reduce((s,x)=>s+x[5],0)]);
+    }
+    return out.sort((a,b)=>a[0]-b[0]);
+  }
+
+  // ---- statistics
+  const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
+  const stdev=a=>{const m=mean(a);return Math.sqrt(a.reduce((s,v)=>s+(v-m)**2,0)/(a.length-1));};
+  function ema(values,n){const k=2/(n+1);let e=mean(values.slice(0,n));for(let i=n;i<values.length;i++)e=values[i]*k+e*(1-k);return e;}
+  function rsi(closes,n=14){
+    if(closes.length<n+1)return null;
+    let up=0,dn=0;
+    for(let i=1;i<=n;i++){const d=closes[i]-closes[i-1];if(d>0)up+=d;else dn-=d;}
+    up/=n;dn/=n;
+    for(let i=n+1;i<closes.length;i++){const d=closes[i]-closes[i-1];up=(up*(n-1)+Math.max(d,0))/n;dn=(dn*(n-1)+Math.max(-d,0))/n;}
+    return dn===0?100:100-100/(1+up/dn);
+  }
+  function momentumAt(closes,end){
+    // uses closes[0..end] only
+    if(end<23)return null;
+    const r=[];for(let i=Math.max(1,end-49);i<=end;i++)r.push(Math.log(closes[i]/closes[i-1]));
+    if(r.length<20)return null;
+    const s=stdev(r);if(!(s>0))return null;
+    return (r.at(-1)+r.at(-2)+r.at(-3))/(s*Math.sqrt(3));
+  }
+  const stateOf=m=>m===null?null:m>=1.5?'SURGING':m>=0.5?'BUILDING':m>-0.5?'QUIET':m>-1.5?'FADING':'BREAKING';
+
+  /** Full read of one market at one rung from closed rung bars. Returns null when history is too short. */
+  function readRung(bars){
+    const c=bars.map(b=>b[4]), n=c.length-1;
+    const m=momentumAt(c,n);
+    if(m===null)return null;
+    const before=momentumAt(c,n-3), a=before===null?null:m-before;
+    const state=stateOf(m), arrow=a===null?'flat':a>0.25?'up':a<-0.25?'down':'flat';
+    const e20=c.length>=20?ema(c,20):null, e50=c.length>=50?ema(c,50):null, r=rsi(c.slice(-120));
+    const engines=[];
+    if(e20!==null&&e50!==null){
+      if((state==='SURGING'||state==='BUILDING')&&c[n]>e20&&e20>e50)engines.push({engine:'TREND',side:'long'});
+      if((state==='BREAKING'||state==='FADING')&&c[n]<e20&&e20<e50)engines.push({engine:'TREND',side:'short'});
+    }
+    if(c.length>=56){
+      const prior=c.slice(-56,-1);
+      if(c[n]>Math.max(...prior))engines.push({engine:'BREAKOUT',side:'long'});
+      if(c[n]<Math.min(...prior))engines.push({engine:'BREAKOUT',side:'short'});
+    }
+    if(r!==null){
+      if(state==='BREAKING'&&r<30)engines.push({engine:'REVERSAL',side:'long'});
+      if(state==='SURGING'&&r>70)engines.push({engine:'REVERSAL',side:'short'});
+    }
+    return {m,a,state,arrow,rsi:r,engines,barTime:bars[n][0],bars:c.length};
+  }
+
+  /** All rungs for one market. candles = {'1h':[...],'1d':[...]} raw parsed candles; now = epoch ms. */
+  function readMarket(candles,now){
+    const out={};
+    for(const rung of RUNGS){
+      const baseMs=rung.base==='1h'?HOUR:DAY, base=closed(candles[rung.base]||[],baseMs,now);
+      const bars=aggregate(base,baseMs,rung.ms);
+      out[rung.id]=bars.length?readRung(bars):null;
+    }
+    return out;
+  }
+
+  /** Equal-weight group read at a rung: median momentum of members that have a read. */
+  function groupRead(members,rungId){
+    const ms=members.map(x=>x.read?.[rungId]?.m).filter(Number.isFinite).sort((a,b)=>a-b);
+    if(!ms.length)return null;
+    const m=ms.length%2?ms[(ms.length-1)/2]:(ms[ms.length/2-1]+ms[ms.length/2])/2;
+    const as=members.map(x=>x.read?.[rungId]?.a).filter(Number.isFinite), a=as.length?mean(as):0;
+    return {m,state:stateOf(m),arrow:a>0.25?'up':a<-0.25?'down':'flat',n:ms.length};
+  }
+
+  /** Pair screen on aligned closed bars: z-score of the log ratio (last 100 bars) and return correlation. */
+  function pairStat(barsA,barsB){
+    const b=new Map(barsB.map(x=>[x[0],x[4]]));
+    const al=barsA.filter(x=>b.has(x[0])).map(x=>[x[0],x[4],b.get(x[0])]).slice(-100);
+    if(al.length<40)return null;
+    const lr=al.map(x=>Math.log(x[1]/x[2])), s=stdev(lr);
+    if(!(s>1e-9))return null; // constant ratio: nothing to score
+    const ra=[],rb=[];for(let i=1;i<al.length;i++){ra.push(Math.log(al[i][1]/al[i-1][1]));rb.push(Math.log(al[i][2]/al[i-1][2]));}
+    const sa=stdev(ra),sb=stdev(rb),ma=mean(ra),mb=mean(rb);
+    const rho=sa>0&&sb>0?ra.reduce((t,v,i)=>t+(v-ma)*(rb[i]-mb),0)/((ra.length-1)*sa*sb):null;
+    return {z:(lr.at(-1)-mean(lr))/s,rho,n:al.length,asOf:al.at(-1)[0]};
+  }
+
+  return {RUNGS,STATES,HOUR,DAY,classify,parseUniverse,parseCandles,closed,aggregate,momentumAt,stateOf,readRung,readMarket,groupRead,pairStat,rsi,ema};
+})();
+if(typeof module!=='undefined')module.exports=MatrixCore;
+
+'use strict';
+/* Sector Matrix workspace: Hyperliquid-listed markets grouped by sector, with a momentum state
+   per timeframe rung, engine labels and a within-group pair screen. Live data only (public
+   Hyperliquid info API, no key). Definitions are in matrix-core.js. Screening labels, not signals. */
+(function(){
+  const C=MatrixCore, API='https://api.hyperliquid.xyz/info';
+  const MAX_CRYPTO=30, MAX_TOTAL=72, MIN_LISTED_VOLUME=100000, SPACING=1400, CANDLE_TTL=30*60000;
+  const mx={status:'idle',error:'',universe:[],reads:new Map(),candles:new Map(),done:0,total:0,loadedAt:0,
+            cls:'All',rung:'1H',engine:'All',open:null,started:false,timer:null,gen:0,pairKey:'',pairs:[]};
+  const classes=['All','Stocks','Indices','Commodities','FX','Crypto'];
+  const tones={SURGING:'s2',BUILDING:'s1',QUIET:'s0',FADING:'sm1',BREAKING:'sm2'};
+  const arrows={up:'▲',down:'▼',flat:'·'};
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+  async function info(body){
+    const response=await fetch(API,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+    if(response.status===429){await sleep(30000);throw new Error('rate limited');}
+    if(!response.ok)throw new Error('HTTP '+response.status);
+    return response.json();
+  }
+
+  async function loadUniverse(){
+    const dexes=[''];
+    try{const list=await info({type:'perpDexs'});for(const d of list||[])if(d&&d.name)dexes.push(d.name);}catch{/* builder exchanges unavailable: main exchange only */}
+    const rows=[];
+    for(const dex of dexes){
+      try{rows.push(...C.parseUniverse(await info(dex?{type:'metaAndAssetCtxs',dex}:{type:'metaAndAssetCtxs'}),dex));}
+      catch(err){if(!dex)throw err;}
+    }
+    const tagged=rows.map(r=>({...r,...C.classify(r.coin)}));
+    const listed=tagged.filter(r=>r.assetClass!=='Crypto'&&r.volume>=MIN_LISTED_VOLUME).sort((a,b)=>b.volume-a.volume);
+    const crypto=tagged.filter(r=>r.assetClass==='Crypto').sort((a,b)=>b.volume-a.volume).slice(0,MAX_CRYPTO);
+    return [...listed.slice(0,MAX_TOTAL-crypto.length),...crypto];
+  }
+
+  function cached(coin){
+    try{const raw=sessionStorage.getItem('mx:'+coin);if(!raw)return null;const v=JSON.parse(raw);return Date.now()-v.at<CANDLE_TTL?v:null;}catch{return null;}
+  }
+  function store(coin,value){try{sessionStorage.setItem('mx:'+coin,JSON.stringify(value));}catch{/* storage full or blocked */}}
+
+  async function loadCandles(coin){
+    const hit=cached(coin);
+    if(hit)return hit;
+    const now=Date.now(), out={at:now};
+    for(const [interval,span] of [['1h',30*C.DAY],['1d',260*C.DAY]]){
+      out[interval]=C.parseCandles(await info({type:'candleSnapshot',req:{coin,interval,startTime:now-span,endTime:now}}));
+      await sleep(SPACING);
+    }
+    store(coin,out);
+    return out;
+  }
+
+  async function run(){
+    const gen=++mx.gen;
+    mx.status='loading';mx.error='';refresh();
+    try{
+      const universe=await loadUniverse();
+      if(gen!==mx.gen)return;
+      if(!universe.length)throw new Error('Hyperliquid returned no markets');
+      mx.universe=universe;mx.total=universe.length;mx.done=0;refresh();
+      for(const market of universe){
+        if(gen!==mx.gen||!state.live)return;
+        try{
+          const candles=await loadCandles(market.coin);
+          mx.candles.set(market.coin,candles);
+          mx.reads.set(market.coin,C.readMarket(candles,Date.now()));
+        }catch{mx.reads.set(market.coin,null);}
+        mx.done++;mx.pairKey='';refresh();
+      }
+      mx.status='ready';mx.loadedAt=Date.now();refresh();
+    }catch(err){
+      if(gen!==mx.gen)return;
+      mx.status='error';mx.error=String(err&&err.message||err);refresh();
+    }
+  }
+  function refresh(){if(state.page==='Sector Matrix')render();}
+  function ensure(){
+    if(!state.live||mx.started)return;
+    mx.started=true;setTimeout(run,0);
+    mx.timer=setInterval(()=>{if(state.live&&!document.hidden&&mx.status!=='loading'&&Date.now()-mx.loadedAt>CANDLE_TTL)run();},60000);
+  }
+
+  // ---- view
+  const rows=()=>mx.universe.map(u=>({...u,read:mx.reads.get(u.coin)}));
+  const cell=r=>r?'<td class="mx-cell '+tones[r.state]+'" title="'+r.state+' · move '+fmt(r.m,2)+'σ · '+r.bars+' bars">'+arrows[r.arrow]+'</td>':'<td class="mx-cell na" title="Not enough closed bars">–</td>';
+  const chip=(label,r)=>'<span class="mx-chip '+(r?tones[r.state]:'na')+'">'+label+' '+(r?arrows[r.arrow]+' '+r.state:'–')+'</span>';
+  const tab=(attr,value,label,active)=>'<button data-mx-'+attr+'="'+safe(value)+'" class="'+(active?'active':'')+'">'+label+'</button>';
+  const hasEngine=(read,rung,engine)=>!!read?.[rung]?.engines.some(e=>engine==='All'||e.engine===engine.toUpperCase());
+  const nextRung=id=>{const i=C.RUNGS.findIndex(r=>r.id===id);return C.RUNGS[Math.min(i+2,C.RUNGS.length-1)].id;};
+
+  function pairsFor(list,rung){
+    const key=rung+':'+mx.done+':'+mx.cls+':'+(mx.open||'');
+    if(key===mx.pairKey)return mx.pairs;
+    const def=C.RUNGS.find(r=>r.id===rung), baseMs=def.base==='1h'?C.HOUR:C.DAY, now=Date.now(), bars=new Map();
+    for(const m of list){const c=mx.candles.get(m.coin);if(c)bars.set(m.coin,C.aggregate(C.closed(c[def.base]||[],baseMs,now),baseMs,def.ms));}
+    const out=[];
+    const byGroup=new Map();for(const m of list)(byGroup.get(m.group)||byGroup.set(m.group,[]).get(m.group)).push(m);
+    for(const [group,members] of byGroup){
+      const top=members.slice(0,8);
+      for(let i=0;i<top.length;i++)for(let j=i+1;j<top.length;j++){
+        const a=bars.get(top[i].coin),b=bars.get(top[j].coin);if(!a||!b)continue;
+        const p=C.pairStat(a,b);if(p&&p.rho!==null&&p.rho>=0.5)out.push({group,a:top[i],b:top[j],...p});
+      }
+    }
+    mx.pairKey=key;mx.pairs=out.sort((x,y)=>Math.abs(y.z)-Math.abs(x.z)).slice(0,14);
+    return mx.pairs;
+  }
+
+  function body(){
+    if(!state.live)return panel('Sector Matrix',empty('This workspace uses live Hyperliquid data only. Switch to Live to load it; replay shows the archived dataset and has no history for these markets.'));
+    ensure();
+    if(mx.status==='error')return panel('Sector Matrix',empty('Hyperliquid data is unavailable ('+mx.error+'). Nothing is substituted. ')+'<div class="panel-body"><button data-mx-retry="1">Retry</button></div>');
+    if(!mx.universe.length)return panel('Sector Matrix',empty('Loading the Hyperliquid market list…'));
+    const all=rows(), inClass=all.filter(r=>mx.cls==='All'||r.assetClass===mx.cls);
+    const shown=inClass.filter(r=>(!mx.open||r.group===mx.open)&&(mx.engine==='All'||hasEngine(r.read,mx.rung,mx.engine)));
+    const count=f=>all.filter(f).length;
+    const second=nextRung(mx.rung);
+
+    const classTabs=classes.map(c=>tab('class',c,c+' <b>'+count(r=>c==='All'||r.assetClass===c)+'</b>',mx.cls===c)).join('');
+    const rungTabs=C.RUNGS.map(r=>tab('rung',r.id,r.id+' <b>'+inClass.filter(x=>x.read?.[r.id]&&x.read[r.id].state!=='QUIET').length+'</b>',mx.rung===r.id)).join('');
+    const engineTabs=['All','Trend','Breakout','Reversal'].map(e=>tab('engine',e,e+(e==='All'?'':' <b>'+inClass.filter(x=>hasEngine(x.read,mx.rung,e)).length+'</b>'),mx.engine===e)).join('');
+
+    const groups=new Map();for(const r of inClass)(groups.get(r.group)||groups.set(r.group,[]).get(r.group)).push(r);
+    const cards=[...groups].map(([name,members])=>{
+      const g1=C.groupRead(members,mx.rung),g2=C.groupRead(members,second);
+      return '<button class="mx-card '+(mx.open===name?'active':'')+'" data-mx-group="'+safe(name)+'"><span class="mx-card-head"><strong>'+safe(name)+'</strong><em>'+members.length+'</em></span>'+
+        '<span class="mx-card-states">'+chip(mx.rung,g1)+chip(second,g2)+'</span><span class="mx-card-names">'+safe(members.slice(0,6).map(m=>m.name).join(' · '))+(members.length>6?' …':'')+'</span></button>';
+    }).join('');
+
+    const head=['Market','Group','Price','24h','Funding APR',...C.RUNGS.map(r=>r.id),'Labels @ '+mx.rung];
+    const table='<div class="table-wrap"><table class="data-table mx-table"><thead><tr>'+head.map(h=>'<th scope="col">'+safe(h)+'</th>').join('')+'</tr></thead><tbody>'+
+      shown.map(r=>'<tr><td><strong>'+safe(r.name)+'</strong>'+(r.dex?' <span class="muted">'+safe(r.dex)+'</span>':'')+'</td><td class="muted">'+safe(r.group)+'</td><td class="number">'+fmt(r.mark,r.mark<10?4:2)+'</td>'+
+        '<td class="number '+tone(r.change)+'">'+pct(r.change)+'</td><td class="number">'+(Number.isFinite(r.funding)?fmt(r.funding*24*365*100,1)+'%':'—')+'</td>'+
+        (r.read===undefined?'<td colspan="'+C.RUNGS.length+'" class="muted">queued…</td>':r.read===null?'<td colspan="'+C.RUNGS.length+'" class="muted">candles unavailable</td>':C.RUNGS.map(g=>cell(r.read[g.id])).join(''))+
+        '<td>'+((r.read?.[mx.rung]?.engines||[]).map(e=>'<span class="pill '+(e.side==='long'?'up':'down')+'">'+e.engine+' '+e.side+'</span>').join(' ')||'<span class="muted">—</span>')+'</td></tr>').join('')+
+      '</tbody></table></div>';
+
+    const pairs=pairsFor(inClass.filter(r=>!mx.open||r.group===mx.open),mx.rung);
+    const pairTable=pairs.length?grid(['Pair','Group','Ratio z-score','ρ returns','Bars','Read'],pairs.map(p=>[
+      '<strong>'+safe(p.a.name+' / '+p.b.name)+'</strong>',safe(p.group),'<span class="'+(p.z>0?'up':'down')+'">'+fmt(p.z,2)+'</span>',fmt(p.rho,2),p.n,
+      safe(Math.abs(p.z)<1.5?'inside normal range':p.z>0?p.a.name+' rich vs '+p.b.name:p.a.name+' cheap vs '+p.b.name)])):empty('No correlated pairs with enough aligned bars yet.');
+
+    const progress=mx.status==='loading'?'Loading candles '+mx.done+' / '+mx.total+' (rate-limited to stay inside Hyperliquid limits)':'Loaded '+mx.done+' markets · '+new Date(mx.loadedAt).toISOString().slice(11,16)+' UTC';
+    return '<div class="mx-bar"><div class="mx-row"><span class="mx-label">Asset class</span>'+classTabs+'</div><div class="mx-row"><span class="mx-label">Rung</span>'+rungTabs+'</div>'+
+      '<div class="mx-row"><span class="mx-label">Engine</span>'+engineTabs+'<span class="pill">'+safe(progress)+'</span></div></div>'+
+      '<div class="mx-cards">'+cards+'</div>'+
+      panel((mx.open||mx.cls)+' · state matrix',table,'<div class="mx-legend">'+C.STATES.map(s=>'<span class="mx-chip '+tones[s]+'">'+s+'</span>').join('')+'<span class="muted">▲▼ change in the move</span>'+(mx.open?'<button data-mx-group="">Show all groups</button>':'')+'</div>')+
+      '<div class="full-panel">'+panel('Pair screen · within group · '+mx.rung,pairTable)+'</div>'+
+      '<div class="full-panel">'+panel('Method and limits','<div class="panel-body">'+
+        text('Universe: markets listed on Hyperliquid. All listed stock, index, commodity and FX perps above $100k daily volume, plus the 30 most-traded crypto perps. Grouping is this project\'s own symbol map; unrecognised names go to an "Other" group.')+
+        text('State per rung: the last three closed bars\' move divided by that rung\'s own volatility (50 bars). SURGING ≥ +1.5σ, BUILDING ≥ +0.5σ, QUIET, FADING ≤ −0.5σ, BREAKING ≤ −1.5σ. The arrow is the change in that move versus three bars earlier. 3H, 6H, 2D and 3D are built from hourly and daily bars.')+
+        text('Labels: TREND = state with price above EMA20 above EMA50 (or the mirror). BREAKOUT = new 55-bar closing high or low. REVERSAL = BREAKING with RSI below 30, or SURGING with RSI above 70.')+
+        text('These are screening labels with no measured edge on these markets. In this project\'s own tests on crypto daily data, trend and breakout rules beat holding and dip-buying rules lost to it. Pair z-scores describe the last 100 bars and are not arbitrage signals. Stock and commodity perps trade around the clock and can gap from their underlying markets when those are closed. Order routing is disabled.')+'</div>')+'</div>';
+  }
+
+  document.addEventListener('click',e=>{
+    const d=e.target.closest('button')?.dataset;if(!d)return;
+    if('mxClass' in d){mx.cls=d.mxClass;mx.open=null;}
+    else if('mxRung' in d)mx.rung=d.mxRung;
+    else if('mxEngine' in d)mx.engine=d.mxEngine;
+    else if('mxGroup' in d)mx.open=mx.open===d.mxGroup||!d.mxGroup?null:d.mxGroup;
+    else if('mxRetry' in d){mx.started=false;clearInterval(mx.timer);mx.status='idle';}
+    else return;
+    mx.pairKey='';render();
+  });
+  extraPages['Sector Matrix']=body;
+  window.sectorMatrix=mx; // inspection handle for tests and the bridge consoles
+})();
+
+'use strict';
 /* Fractal Bridge: side consoles and status wires around the view screen.
    Everything shown here is derived from the terminal's own dataset and live feeds.
    Nothing is synthetic: when an input is missing the console says so. */

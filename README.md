@@ -21,6 +21,7 @@ Open `dist/index.html` in a browser. It is a single self-contained page: no serv
 | Command | What it does |
 |---|---|
 | `python tools/bundle.py` | Rebuilds `dist/index.html` from the shell, styles and scripts, reusing the dataset in `classic/index.html` |
+| `node test-matrix.cjs` | Checks the Sector Matrix maths: symbol grouping, Hyperliquid payload parsing, closed-bar aggregation, momentum states, causality, engine labels and pairs |
 | `node test-live.cjs` | Checks quote validation, stale-event rejection, replay isolation, candle finality, swing causality and the bundle |
 | `python refresh_macro.py` then `python build.py /path/to/rfsd` | Regenerates the dataset. Needs the RFSD V2 research package, which is not in this repo |
 
@@ -29,10 +30,28 @@ Open `dist/index.html` in a browser. It is a single self-contained page: no serv
 | Path | Contents |
 |---|---|
 | `shell.html`, `bridge.css`, `bridge.js` | The bridge: page shell, neon skin, side consoles and wires |
-| `app.js`, `live.js`, `live-structure.js`, `market-ui.js`, `style.css` | The terminal's twelve workspaces and live feeds, unchanged |
+| `matrix-core.js`, `matrix.js` | Sector Matrix maths and workspace |
+| `app.js`, `live.js`, `live-structure.js`, `market-ui.js`, `style.css` | The terminal's original twelve workspaces and live feeds (app.js gained a small hook for extra workspaces) |
 | `classic/index.html`, `shell.classic.html` | The original page as recovered, kept for reference and as the dataset source |
 | `data/` | FRED, Cboe and research snapshots used to build the dataset |
 | `dist/` | The deployable page |
+
+## Sector Matrix
+
+A live-only workspace covering the markets listed on Hyperliquid: every listed stock, index, commodity
+and FX perpetual above $100k daily volume, plus the 30 most-traded crypto perpetuals. Data comes from
+Hyperliquid's public `info` API in the browser, with no key. Requests are spaced to stay inside its rate limit,
+so a full load takes a few minutes, and candles are cached for 30 minutes per tab.
+
+| Part | What it shows |
+|---|---|
+| Rungs | 1H, 2H, 3H, 4H, 6H, 12H, 1D, 2D, 3D. Hyperliquid serves 1h and 1d candles; the rest are aggregated from closed bars |
+| State | The last three closed bars' move in units of that rung's volatility: SURGING, BUILDING, QUIET, FADING, BREAKING, with an arrow for the change |
+| Engine labels | TREND, BREAKOUT (55-bar closing extreme) and REVERSAL (extreme state with RSI below 30 or above 70) |
+| Pair screen | Ratio z-score and return correlation for pairs inside each group |
+
+Definitions are in `matrix-core.js`. They are this project's own screening labels with no measured edge on
+these markets. The symbol-to-group map is hand-written and will need new listings added.
 
 ## Bridge consoles
 

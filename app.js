@@ -19,13 +19,14 @@ const available=(id,at)=>{
 };
 const marketNames={BTCUSDT:'BTC',ETHUSDT:'ETH',LTCUSDT:'LTC',SP500:'SPX',NASDAQCOM:'NASDAQ',DCOILWTICO:'WTI',DEXUSEU:'EUR/USD',DGS10:'US10Y',VIX:'VIX',STABLE:'STABLE',DOM:'DOM*'};
 const groups=[
- ['Market',['Global Observatory','DEFCON','Deep Cheap','Pairs Matrix']],
+ ['Market',['Global Observatory','Sector Matrix','DEFCON','Deep Cheap','Pairs Matrix']],
  ['Research',['Fractal DNA','Market Clock','Dynamic Stochastic','Market Memory','Atom Valuation']],
  ['Review',['Conditional Scenarios','Asymmetry Scanner','Truth Ledger']]
 ];
-const icons=['◫','◈','◒','⋮','◇','◷','∿','▤','⊙','⑂','⇅','≡'];
+const icons=['◫','▦','◈','◒','⋮','◇','◷','∿','▤','⊙','⑂','⇅','≡'];
 const pageMeta={
  'Global Observatory':['MARKET WORKSPACE','Cross-asset structure and historical replay'],
+ 'Sector Matrix':['HYPERLIQUID MARKETS','Momentum state per timeframe for every listed sector, with engine labels and pairs'],
  'DEFCON':['MACRO RISK','Volatility, equity momentum and rate pressure'],
  'Deep Cheap':['RELATIVE VALUATION','Historical percentiles for aligned price ratios'],
  'Pairs Matrix':['RELATIVE MARKETS','Common-date ratios and return correlations'],
@@ -42,6 +43,7 @@ const maxDate=Object.values(M).map(a=>last(a.bars)[0]).sort().at(-1);
 const state={live:false,page:'Global Observatory',market:'BTCUSDT',compare:'VIX',date:last(M.BTCUSDT.bars)[0],range:90,interval:'1D',cross:null,pairA:'ETHUSDT',pairB:'BTCUSDT',ledger:'RFSD',sort:'percentile',filter:''};
 $('#asof').value=state.date;
 $('#asof').max=maxDate;
+const extraPages={}; // workspaces registered by later scripts: page name -> function returning body HTML
 const layouts={
  'Market Clock':'clock','Dynamic Stochastic':'dsp','Market Memory':'memory',
  'Atom Valuation':'atom','Fractal DNA':'dna','Conditional Scenarios':'scenarios'
@@ -246,6 +248,8 @@ function render(){
   else if(state.page==='Deep Cheap'||state.page==='Pairs Matrix')body=pairs(state.page==='Deep Cheap');
   else if(state.page==='Asymmetry Scanner')body=asymmetry();
   else if(state.page==='Truth Ledger')body=ledger();
+  else if(state.page in extraPages)body=extraPages[state.page]();
+  else if(state.page==='Sector Matrix')body=panel('Sector Matrix',empty('Workspace is loading.'));
   else{
     const kind=layouts[state.page];
     body=panel(state.page,kind==='scenarios'?scenarioBody(state.market,true):'<div id="live-analytics">'+clockBody(kind)+'</div>',
