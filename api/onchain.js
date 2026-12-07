@@ -82,8 +82,16 @@ module.exports = async (req, res) => {
       const keys = Object.keys(meta.body?.metrics || {});
       report.corechartsMeta = { status: meta.status, acao: meta.acao, metrics: keys.length, error: meta.error, sample: keys.length ? undefined : meta.sample,
         hodlKeys: keys.filter((k) => /hodl/.test(k)), cohortKeys: keys.filter((k) => /lth|sth|supply_share|supply_in|sopr/.test(k)).slice(0, 60) };
-      const batch = await corecharts(['hodl_1y_2y_share', 'supply_share_ge_1y_pct']).catch((e) => ({ errors: [String(e.message || e)], series: {} }));
-      report.corechartsBatch = { errors: batch.errors, keys: Object.keys(batch.series), last: Object.fromEntries(Object.entries(batch.series).map(([k, v]) => [k, v.at(-1)])) };
+      const raw = async (keys) => {
+        const r = await getJson(`${CORECHARTS}/metrics/series-daily/batch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ metric_keys: keys, resolution: '1d', include_kpi: false }) }).catch((e) => ({ status: 0, sample: String(e.message || e) }));
+        const body = r.body || {};
+        const shape = (v) => (Array.isArray(v) ? { array: v.length, first: JSON.stringify(v[0]).slice(0, 300), last: JSON.stringify(v.at(-1)).slice(0, 300) } : v && typeof v === 'object' ? { objectKeys: Object.keys(v).slice(0, 20), sample: JSON.stringify(v).slice(0, 400) } : v);
+        return { status: r.status, topKeys: Object.keys(body), series: Object.fromEntries(Object.entries(body.series || {}).map(([k, v]) => [k, shape(v)])), errors: JSON.stringify(body.errors ?? null).slice(0, 300), meta: JSON.stringify(body.meta ?? null).slice(0, 300), sample: r.body ? undefined : r.sample };
+      };
+      report.rawSimple = await raw(['supply_share_ge_1y_pct', 'lth_supply_btc_soft']);
+      report.rawHodl = await raw(['hodl_waves']);
+      report.rawTop = await raw(['addr_top100_wealth_share', 'hodl_waves_econ_abs']);
+      report.metaEntries = Object.fromEntries(['hodl_waves', 'supply_share_ge_2y_pct', 'addr_top100_wealth_share', 'addr_top1_wealth_share', 'lth_supply_btc_soft'].map((k) => [k, meta.body?.metrics?.[k]]));
       for (const path of ['long-term-hodler-supply-btc', 'short-term-hodler-supply-btc', 'lth-supply', 'sth-supply']) {
         const r = await getJson(`${BGEOMETRICS}/${path}/last`).catch((e) => ({ status: 0, sample: String(e.message || e) }));
         report[`bgeometrics:${path}`] = { status: r.status, acao: r.acao, sample: r.sample };
