@@ -3,28 +3,40 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="robots" content="noindex,nofollow">
 <title>Master Terminal · Fractal Bridge</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@500;700;800&family=Share+Tech+Mono&display=swap">
 <style>/* EMBED_STYLE */</style>
 </head>
 <body class="bridge">
-<div class="space" aria-hidden="true"><div class="stars"></div><div class="nebula"></div><div class="floor"></div></div>
+<div class="space" id="scene" aria-hidden="true"></div>
 <div class="layout">
- <div id="wire-top" class="wire" aria-label="Status wire"><div class="wire-track"></div></div>
+ <div id="wire-top" class="wire" aria-label="Status wire"><b class="wire-tag">THE WIRE</b><div class="wire-clip"><div class="wire-track"></div></div></div>
  <header class="deck-bar">
-  <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>MASTER TERMINAL</strong><small>FRACTAL BRIDGE · RESEARCH</small></div></div>
+  <div class="brand"><span class="brand-gem" aria-hidden="true">◆</span><strong>MASTER HQ</strong><small>FRACTAL BRIDGE</small></div>
   <nav id="navigation" aria-label="Research modules"></nav>
-  <div class="top-actions"><span id="deck-clock" class="deck-clock">--:--:--</span><label class="replay">Replay <input id="asof" type="date" min="2021-01-01" aria-label="Historical replay date"></label><button id="reset" title="Return to latest snapshot">Latest</button><button id="live-mode" type="button" aria-pressed="false">Live</button><span class="status"><i class="dot"></i><span id="mode-status">CONNECTING</span></span></div>
+  <div class="top-actions">
+   <span id="deck-clock" class="deck-clock">--:--:--</span><span id="deck-line" class="deck-line"></span>
+   <span class="status"><i class="dot"></i><span id="mode-status">CONNECTING</span></span>
+   <label class="replay"><input id="asof" type="date" min="2021-01-01" aria-label="Historical replay date" title="Replay date"></label>
+   <button id="reset" title="Return to latest snapshot">Latest</button>
+   <button id="live-mode" type="button" aria-pressed="false">Live</button>
+   <button id="walk-up" class="sq" type="button" title="Walk up to the view screen (Esc to step back)" aria-pressed="false">⤢</button>
+   <button id="full-screen" class="sq" type="button" title="Full screen">⛶</button>
+  </div>
  </header>
- <div id="ticker" class="ticker" aria-label="Market ticker"></div>
  <div class="bridge-stage">
-  <aside class="console-col" id="console-left" aria-label="Left consoles"></aside>
-  <main class="viewscreen">
-   <div class="viewscreen-head"><span class="crumb">VIEW SCREEN <span>/</span> <strong id="crumb">Global Observatory</strong></span><span class="viewscreen-note">read-only research · order routing disabled</span></div>
-   <section class="workspace" id="workspace"></section>
-  </main>
-  <aside class="console-col" id="console-right" aria-label="Right consoles"></aside>
+  <div class="cluster">
+   <aside class="console-col" id="console-left" aria-label="Left consoles"></aside>
+   <main class="viewscreen">
+    <div class="viewscreen-head"><span class="crumb">VIEW SCREEN <span>/</span> <strong id="crumb">Global Observatory</strong></span><span class="viewscreen-note">read-only research · order routing disabled</span></div>
+    <div id="ticker" class="ticker" aria-label="Market selector"></div>
+    <section class="workspace" id="workspace"></section>
+   </main>
+   <aside class="console-col" id="console-right" aria-label="Right consoles"></aside>
+  </div>
+  <div class="stage-caption">COMMAND DECK · THE VIEW SCREEN · PRESS ⤢ TO WALK UP · ESC TO STEP BACK</div>
  </div>
- <div id="wire-bottom" class="wire wire-bottom" aria-label="Research wire"><div class="wire-track"></div></div>
- <footer>Master Terminal · Fractal Bridge <span>UTC source times · clean-room research · no approved trading strategy</span></footer>
+ <div id="wire-bottom" class="wire wire-bottom" aria-label="Research wire"><div class="wire-clip"><div class="wire-track"></div></div></div>
 </div>
 <script id="dataset" type="application/json">/* EMBED_DATA */</script>
 <script>/* EMBED_LIVE */</script>
