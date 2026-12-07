@@ -85,8 +85,8 @@ module.exports = async (req, res) => {
       const raw = async (keys) => {
         const r = await getJson(`${CORECHARTS}/metrics/series-daily/batch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ metric_keys: keys, resolution: '1d', include_kpi: false }) }).catch((e) => ({ status: 0, sample: String(e.message || e) }));
         const body = r.body || {};
-        const shape = (v) => (Array.isArray(v) ? { array: v.length, first: JSON.stringify(v[0]).slice(0, 300), last: JSON.stringify(v.at(-1)).slice(0, 300) } : v && typeof v === 'object' ? { objectKeys: Object.keys(v).slice(0, 20), sample: JSON.stringify(v).slice(0, 400) } : v);
-        return { status: r.status, topKeys: Object.keys(body), series: Object.fromEntries(Object.entries(body.series || {}).map(([k, v]) => [k, shape(v)])), errors: JSON.stringify(body.errors ?? null).slice(0, 300), meta: JSON.stringify(body.meta ?? null).slice(0, 300), sample: r.body ? undefined : r.sample };
+        const shape = (v) => (Array.isArray(v) ? { array: v.length, first: String(JSON.stringify(v[0])).slice(0, 300), last: String(JSON.stringify(v.at(-1))).slice(0, 300) } : v && typeof v === 'object' ? { objectKeys: Object.keys(v).slice(0, 20), sample: String(JSON.stringify(v)).slice(0, 400) } : v);
+        return { status: r.status, topKeys: Object.keys(body), series: Object.fromEntries(Object.entries(body.series || {}).map(([k, v]) => [k, shape(v)])), errors: String(JSON.stringify(body.errors ?? null)).slice(0, 300), meta: String(JSON.stringify(body.meta ?? null)).slice(0, 300), sample: r.body ? undefined : r.sample };
       };
       report.rawSimple = await raw(['supply_share_ge_1y_pct', 'lth_supply_btc_soft']);
       report.rawHodl = await raw(['hodl_waves']);
