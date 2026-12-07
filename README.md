@@ -16,12 +16,13 @@ designed and independently named, and none of them carries a verified win rate.
 
 ## Run it
 
-Open `dist/index.html` in a browser. It is a single self-contained page: no server, keys or database.
+Open `dist/index.html` in a browser. It is a single self-contained page with no keys or database. The Holder Supply age data needs the deployed site, because it is fetched by a server function.
 
 | Command | What it does |
 |---|---|
 | `python tools/bundle.py` | Rebuilds `dist/index.html` from the shell, styles and scripts, reusing the dataset in `classic/index.html` |
 | `node test-matrix.cjs` | Checks the Sector Matrix maths: symbol grouping, Hyperliquid payload parsing, closed-bar aggregation, momentum states, causality, engine labels and pairs |
+| `node test-holder.cjs` | Checks Holder Supply: CSV parsing, replay cut-off, age bands, exchange series and the narrative read |
 | `node test-live.cjs` | Checks quote validation, stale-event rejection, replay isolation, candle finality, swing causality and the bundle |
 | `python refresh_macro.py` then `python build.py /path/to/rfsd` | Regenerates the dataset. Needs the RFSD V2 research package, which is not in this repo |
 
@@ -31,6 +32,7 @@ Open `dist/index.html` in a browser. It is a single self-contained page: no serv
 |---|---|
 | `shell.html`, `bridge.css`, `bridge.js` | The bridge: page shell, neon skin, side consoles and wires |
 | `matrix-core.js`, `matrix.js` | Sector Matrix maths and workspace |
+| `holder-core.js`, `holder.js`, `api/onchain.js` | Holder Supply maths, workspace and data function |
 | `app.js`, `live.js`, `live-structure.js`, `market-ui.js`, `style.css` | The terminal's original twelve workspaces and live feeds (app.js gained a small hook for extra workspaces) |
 | `classic/index.html`, `shell.classic.html` | The original page as recovered, kept for reference and as the dataset source |
 | `data/` | FRED, Cboe and research snapshots used to build the dataset |
@@ -52,6 +54,18 @@ so a full load takes a few minutes, and candles are cached for 30 minutes per ta
 
 Definitions are in `matrix-core.js`. They are this project's own screening labels with no measured edge on
 these markets. The symbol-to-group map is hand-written and will need new listings added.
+
+## Holder Supply
+
+On-chain supply for BTC and ETH from free sources, replay-aware.
+
+| Data | Source | Coverage |
+|---|---|---|
+| Exchange-held supply, exchange deposits and withdrawals, MVRV, price | Coin Metrics community CSV, loaded in the browser | BTC, ETH |
+| Supply unmoved 1/2/3/5/10+ years (age bands), old coins spent, long/short-term holder supply, largest-address shares, SOPR | `api/onchain.js` server function → CoreCharts; BGeometrics as fallback for long/short-term supply | BTC only |
+
+`/api/onchain?probe=1` reports each upstream's status. The "who appears to be moving coins" read is inferred from
+these series and labeled as such. Not available free: named entities, small-holder balance bands, and any age data for ETH.
 
 ## Bridge consoles
 

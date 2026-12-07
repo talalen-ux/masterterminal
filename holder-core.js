@@ -3,15 +3,9 @@
    Inputs are daily series [[YYYY-MM-DD, value], ...]. Every function takes an `at` date and uses
    only rows on or before it, so replay never sees later data (provider revisions aside). */
 const HolderCore=(function(){
-  const BANDS=[
-    {id:'lt6m',label:'Under 6 months',keys:['hodl_lt_1d_share','hodl_1d_1w_share','hodl_1w_1m_share','hodl_1m_3m_share','hodl_3m_6m_share']},
-    {id:'6m1y',label:'6–12 months',keys:['hodl_6m_1y_share']},
-    {id:'1y2y',label:'1–2 years',keys:['hodl_1y_2y_share']},
-    {id:'2y3y',label:'2–3 years',keys:['hodl_2y_3y_share']},
-    {id:'3y5y',label:'3–5 years',keys:['hodl_3y_5y_share']},
-    {id:'5yplus',label:'Over 5 years',keys:['hodl_5y_7y_share','hodl_7y_10y_share','hodl_ge_10y_share']}
-  ];
-  const OLD_1Y=['1y2y','2y3y','3y5y','5yplus'], OLD_2Y=['2y3y','3y5y','5yplus'];
+  // Bands are differences of the provider's "unmoved for at least N years" thresholds.
+  const GE=['supply_share_ge_1y_pct','supply_share_ge_2y_pct','supply_share_ge_3y_pct','supply_share_ge_5y_pct','supply_share_ge_10y_pct'];
+  const BANDS=[{id:'lt1y',label:'Under 1 year'},{id:'1y2y',label:'1–2 years'},{id:'2y3y',label:'2–3 years'},{id:'3y5y',label:'3–5 years'},{id:'5y10y',label:'5–10 years'},{id:'10yplus',label:'Over 10 years'}];
 
   /** Parse a Coin Metrics community CSV, keeping only the named columns. Empty cells become null. */
   function parseCsv(text,columns){
@@ -38,19 +32,23 @@ const HolderCore=(function(){
   const change=(series,at,days)=>{const a=lastOf(series,at),b=ago(series,at,days);return a&&b?a[1]-b[1]:null;};
   const pctChange=(series,at,days)=>{const a=lastOf(series,at),b=ago(series,at,days);return a&&b&&b[1]!==0?100*(a[1]/b[1]-1):null;};
 
-  /** Combine provider cohort shares into the six display bands. Shares are converted to percent if given as fractions.
-      A date is kept only when every underlying cohort is present, so a band is never understated. */
+  /** Age bands from the five thresholds. A date is kept only when all five are present and non-increasing
+      (1y+ >= 2y+ >= ... >= 10y+), so a band is never negative or understated. Values are percent of supply. */
   function bandSeries(series,at){
-    const need=BANDS.flatMap(b=>b.keys);
-    if(need.some(k=>!series[k]||!series[k].length))return null;
-    const maps=Object.fromEntries(need.map(k=>[k,new Map(upTo(series[k],at))]));
-    const dates=[...maps[need[0]].keys()].filter(d=>need.every(k=>maps[k].has(d)));
-    if(!dates.length)return null;
-    const total=need.reduce((s,k)=>s+maps[k].get(dates[dates.length-1]),0), scale=total<=1.5?100:1; // fractions vs percent
-    const rows=dates.map(d=>({date:d,...Object.fromEntries(BANDS.map(b=>[b.id,scale*b.keys.reduce((s,k)=>s+maps[k].get(d),0)]))}));
-    const sum=ids=>rows.map(r=>[r.date,ids.reduce((s,id)=>s+r[id],0)]);
-    return {rows,held1y:sum(OLD_1Y),held2y:sum(OLD_2Y),checkSum:total*scale};
+    if(GE.some(k=>!series[k]||!series[k].length))return null;
+    const maps=GE.map(k=>new Map(upTo(series[k],at)));
+    const rows=[];
+    for(const d of maps[0].keys()){
+      if(!maps.every(m=>m.has(d)))continue;
+      const g=maps.map(m=>m.get(d));
+      if(g[0]>100||g[4]<0||g.some((v,i)=>i&&v>g[i-1]+1e-9))continue;
+      rows.push({date:d,lt1y:100-g[0],'1y2y':g[0]-g[1],'2y3y':g[1]-g[2],'3y5y':g[2]-g[3],'5y10y':g[3]-g[4],'10yplus':g[4]});
+    }
+    if(!rows.length)return null;
+    return {rows,held1y:upTo(series[GE[0]],at),held2y:upTo(series[GE[1]],at)};
   }
+  /** Rolling sum over the last n rows. */
+  const rolling=(series,n)=>series.map((r,i)=>i<n-1?null:[r[0],series.slice(i-n+1,i+1).reduce((s,x)=>s+x[1],0)]).filter(Boolean);
 
   /** Exchange-side series from Coin Metrics columns: share of supply on exchanges and rolling net flow (in − out, native units). */
   function exchangeSeries(cm,at){
@@ -62,7 +60,7 @@ const HolderCore=(function(){
   }
 
   /** Plain-language read of who appears to be moving coins. Each line carries the numbers it rests on. INFERRED, not observed intent. */
-  function whoIsMoving({held1y,held2y,lth,sth,exch,soprSth,soprLth,at,unit}){
+  function whoIsMoving({held1y,held2y,lth,sth,exch,soprSth,soprLth,revived,top100,at,unit}){
     const out=[];
     const add=(tone,text)=>out.push({tone,text});
     const f=(v,d=2)=>(v>0?'+':'')+v.toFixed(d);
@@ -73,6 +71,19 @@ const HolderCore=(function(){
       else add('flat','The share of supply unmoved for over a year is steady ('+f(d1)+' points in 30 days).');
     }
     if(d2!==null&&d2<=-0.2)add('down','The two-year-plus share also fell ('+f(d2)+' points in 30 days), so some of the movement is from long-dormant coins.');
+    if(revived){
+      // revived = coins dormant 2+ years that moved, in BTC per day
+      const r=upTo(revived,at);
+      if(r.length>=60){
+        const now30=r.slice(-30).reduce((s,x)=>s+x[1],0), prev30=r.slice(-60,-30).reduce((s,x)=>s+x[1],0);
+        const n=now30.toLocaleString('en-US',{maximumFractionDigits:0});
+        if(prev30>0&&now30>prev30*1.5)add('down','Long-dormant coins are waking up: '+n+' '+unit+' unmoved for 2+ years were spent in the last 30 days, '+(now30/prev30).toFixed(1)+'× the 30 days before.');
+        else if(prev30>0&&now30<prev30*0.67)add('up','Spending of long-dormant coins has slowed: '+n+' '+unit+' unmoved for 2+ years moved in 30 days, down from '+prev30.toLocaleString('en-US',{maximumFractionDigits:0})+'.');
+        else add('flat',n+' '+unit+' unmoved for 2+ years were spent in the last 30 days, in line with the previous 30.');
+      }
+    }
+    const dt=top100?change(top100,at,30):null;
+    if(dt!==null&&Math.abs(dt)>=0.1)add(dt>0?'up':'down','The 100 largest addresses '+(dt>0?'added':'shed')+' '+Math.abs(dt).toFixed(2)+' points of supply share in 30 days. Large addresses include exchanges and custodians, so this is not necessarily one investor acting.');
     const dl=lth?change(lth,at,30):null, ds=sth?change(sth,at,30):null;
     if(dl!==null&&ds!==null){
       if(dl<0&&ds>0)add('down','Long-term holder supply fell by '+Math.abs(dl).toLocaleString('en-US',{maximumFractionDigits:0})+' '+unit+' in 30 days while short-term supply rose: coins are passing from seasoned holders to recent buyers.');
@@ -94,6 +105,6 @@ const HolderCore=(function(){
     return out;
   }
 
-  return {BANDS,parseCsv,upTo,lastOf,ago,change,pctChange,bandSeries,exchangeSeries,whoIsMoving};
+  return {BANDS,GE,parseCsv,upTo,lastOf,ago,change,pctChange,bandSeries,exchangeSeries,rolling,whoIsMoving};
 })();
 if(typeof module!=='undefined')module.exports=HolderCore;

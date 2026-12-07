@@ -1263,15 +1263,9 @@ if(typeof module!=='undefined')module.exports=MatrixCore;
    Inputs are daily series [[YYYY-MM-DD, value], ...]. Every function takes an `at` date and uses
    only rows on or before it, so replay never sees later data (provider revisions aside). */
 const HolderCore=(function(){
-  const BANDS=[
-    {id:'lt6m',label:'Under 6 months',keys:['hodl_lt_1d_share','hodl_1d_1w_share','hodl_1w_1m_share','hodl_1m_3m_share','hodl_3m_6m_share']},
-    {id:'6m1y',label:'6–12 months',keys:['hodl_6m_1y_share']},
-    {id:'1y2y',label:'1–2 years',keys:['hodl_1y_2y_share']},
-    {id:'2y3y',label:'2–3 years',keys:['hodl_2y_3y_share']},
-    {id:'3y5y',label:'3–5 years',keys:['hodl_3y_5y_share']},
-    {id:'5yplus',label:'Over 5 years',keys:['hodl_5y_7y_share','hodl_7y_10y_share','hodl_ge_10y_share']}
-  ];
-  const OLD_1Y=['1y2y','2y3y','3y5y','5yplus'], OLD_2Y=['2y3y','3y5y','5yplus'];
+  // Bands are differences of the provider's "unmoved for at least N years" thresholds.
+  const GE=['supply_share_ge_1y_pct','supply_share_ge_2y_pct','supply_share_ge_3y_pct','supply_share_ge_5y_pct','supply_share_ge_10y_pct'];
+  const BANDS=[{id:'lt1y',label:'Under 1 year'},{id:'1y2y',label:'1–2 years'},{id:'2y3y',label:'2–3 years'},{id:'3y5y',label:'3–5 years'},{id:'5y10y',label:'5–10 years'},{id:'10yplus',label:'Over 10 years'}];
 
   /** Parse a Coin Metrics community CSV, keeping only the named columns. Empty cells become null. */
   function parseCsv(text,columns){
@@ -1298,19 +1292,23 @@ const HolderCore=(function(){
   const change=(series,at,days)=>{const a=lastOf(series,at),b=ago(series,at,days);return a&&b?a[1]-b[1]:null;};
   const pctChange=(series,at,days)=>{const a=lastOf(series,at),b=ago(series,at,days);return a&&b&&b[1]!==0?100*(a[1]/b[1]-1):null;};
 
-  /** Combine provider cohort shares into the six display bands. Shares are converted to percent if given as fractions.
-      A date is kept only when every underlying cohort is present, so a band is never understated. */
+  /** Age bands from the five thresholds. A date is kept only when all five are present and non-increasing
+      (1y+ >= 2y+ >= ... >= 10y+), so a band is never negative or understated. Values are percent of supply. */
   function bandSeries(series,at){
-    const need=BANDS.flatMap(b=>b.keys);
-    if(need.some(k=>!series[k]||!series[k].length))return null;
-    const maps=Object.fromEntries(need.map(k=>[k,new Map(upTo(series[k],at))]));
-    const dates=[...maps[need[0]].keys()].filter(d=>need.every(k=>maps[k].has(d)));
-    if(!dates.length)return null;
-    const total=need.reduce((s,k)=>s+maps[k].get(dates[dates.length-1]),0), scale=total<=1.5?100:1; // fractions vs percent
-    const rows=dates.map(d=>({date:d,...Object.fromEntries(BANDS.map(b=>[b.id,scale*b.keys.reduce((s,k)=>s+maps[k].get(d),0)]))}));
-    const sum=ids=>rows.map(r=>[r.date,ids.reduce((s,id)=>s+r[id],0)]);
-    return {rows,held1y:sum(OLD_1Y),held2y:sum(OLD_2Y),checkSum:total*scale};
+    if(GE.some(k=>!series[k]||!series[k].length))return null;
+    const maps=GE.map(k=>new Map(upTo(series[k],at)));
+    const rows=[];
+    for(const d of maps[0].keys()){
+      if(!maps.every(m=>m.has(d)))continue;
+      const g=maps.map(m=>m.get(d));
+      if(g[0]>100||g[4]<0||g.some((v,i)=>i&&v>g[i-1]+1e-9))continue;
+      rows.push({date:d,lt1y:100-g[0],'1y2y':g[0]-g[1],'2y3y':g[1]-g[2],'3y5y':g[2]-g[3],'5y10y':g[3]-g[4],'10yplus':g[4]});
+    }
+    if(!rows.length)return null;
+    return {rows,held1y:upTo(series[GE[0]],at),held2y:upTo(series[GE[1]],at)};
   }
+  /** Rolling sum over the last n rows. */
+  const rolling=(series,n)=>series.map((r,i)=>i<n-1?null:[r[0],series.slice(i-n+1,i+1).reduce((s,x)=>s+x[1],0)]).filter(Boolean);
 
   /** Exchange-side series from Coin Metrics columns: share of supply on exchanges and rolling net flow (in − out, native units). */
   function exchangeSeries(cm,at){
@@ -1322,7 +1320,7 @@ const HolderCore=(function(){
   }
 
   /** Plain-language read of who appears to be moving coins. Each line carries the numbers it rests on. INFERRED, not observed intent. */
-  function whoIsMoving({held1y,held2y,lth,sth,exch,soprSth,soprLth,at,unit}){
+  function whoIsMoving({held1y,held2y,lth,sth,exch,soprSth,soprLth,revived,top100,at,unit}){
     const out=[];
     const add=(tone,text)=>out.push({tone,text});
     const f=(v,d=2)=>(v>0?'+':'')+v.toFixed(d);
@@ -1333,6 +1331,19 @@ const HolderCore=(function(){
       else add('flat','The share of supply unmoved for over a year is steady ('+f(d1)+' points in 30 days).');
     }
     if(d2!==null&&d2<=-0.2)add('down','The two-year-plus share also fell ('+f(d2)+' points in 30 days), so some of the movement is from long-dormant coins.');
+    if(revived){
+      // revived = coins dormant 2+ years that moved, in BTC per day
+      const r=upTo(revived,at);
+      if(r.length>=60){
+        const now30=r.slice(-30).reduce((s,x)=>s+x[1],0), prev30=r.slice(-60,-30).reduce((s,x)=>s+x[1],0);
+        const n=now30.toLocaleString('en-US',{maximumFractionDigits:0});
+        if(prev30>0&&now30>prev30*1.5)add('down','Long-dormant coins are waking up: '+n+' '+unit+' unmoved for 2+ years were spent in the last 30 days, '+(now30/prev30).toFixed(1)+'× the 30 days before.');
+        else if(prev30>0&&now30<prev30*0.67)add('up','Spending of long-dormant coins has slowed: '+n+' '+unit+' unmoved for 2+ years moved in 30 days, down from '+prev30.toLocaleString('en-US',{maximumFractionDigits:0})+'.');
+        else add('flat',n+' '+unit+' unmoved for 2+ years were spent in the last 30 days, in line with the previous 30.');
+      }
+    }
+    const dt=top100?change(top100,at,30):null;
+    if(dt!==null&&Math.abs(dt)>=0.1)add(dt>0?'up':'down','The 100 largest addresses '+(dt>0?'added':'shed')+' '+Math.abs(dt).toFixed(2)+' points of supply share in 30 days. Large addresses include exchanges and custodians, so this is not necessarily one investor acting.');
     const dl=lth?change(lth,at,30):null, ds=sth?change(sth,at,30):null;
     if(dl!==null&&ds!==null){
       if(dl<0&&ds>0)add('down','Long-term holder supply fell by '+Math.abs(dl).toLocaleString('en-US',{maximumFractionDigits:0})+' '+unit+' in 30 days while short-term supply rose: coins are passing from seasoned holders to recent buyers.');
@@ -1354,7 +1365,7 @@ const HolderCore=(function(){
     return out;
   }
 
-  return {BANDS,parseCsv,upTo,lastOf,ago,change,pctChange,bandSeries,exchangeSeries,whoIsMoving};
+  return {BANDS,GE,parseCsv,upTo,lastOf,ago,change,pctChange,bandSeries,exchangeSeries,rolling,whoIsMoving};
 })();
 if(typeof module!=='undefined')module.exports=HolderCore;
 
@@ -1442,6 +1453,9 @@ if(typeof module!=='undefined')module.exports=HolderCore;
     const ex=cm?H.exchangeSeries(cm,at):null;
     const held1y=bands?.held1y||(S.supply_share_ge_1y_pct?H.upTo(S.supply_share_ge_1y_pct,at):null), held2y=bands?.held2y||null;
     const lth=S.lth_supply_btc_soft, sth=S.sth_supply_btc_soft;
+    const scale=(series,k)=>series?series.map(r=>[r[0],r[1]*k]):null;
+    const top100=scale(S.addr_top100_wealth_share,100), top1k=scale(S.addr_top1k_wealth_share,100), top10=scale(S.addr_top10_wealth_share,100);
+    const revived=scale(S.revived_ge_2y_sats,1e-8), revived1y=scale(S.revived_ge_1y_sats,1e-8);
     const l=(s)=>s?H.lastOf(s,at):null;
     const controls='<div class="mx-bar"><div class="mx-row"><span class="mx-label">Asset</span>'+['BTC','ETH'].map(a=>'<button data-hs-asset="'+a+'" class="'+(asset===a?'active':'')+'">'+a+'</button>').join('')+
       '<span class="mx-label" style="margin-left:14px;width:auto">Window</span>'+[[90,'90D'],[365,'1Y'],[1095,'3Y'],[0,'All']].map(([d,t])=>'<button data-hs-range="'+d+'" class="'+(hs.range===d?'active':'')+'">'+t+'</button>').join('')+
@@ -1455,10 +1469,11 @@ if(typeof module!=='undefined')module.exports=HolderCore;
       tile('Long-term holders',l(lth)?big(l(lth)[1])+' BTC':'—',lth?signed(H.pctChange(lth,at,30),2,'% · 30d'):cohortNote)+
       tile('Short-term holders',l(sth)?big(l(sth)[1])+' BTC':'—',sth?signed(H.pctChange(sth,at,30),2,'% · 30d'):cohortNote)+
       tile('On exchanges',l(exShare)?fmt(l(exShare)[1],2)+'%':'—',exShare?signed(H.change(exShare,at,30),2,' pts · 30d'):safe(cmState))+
+      tile('Top 100 addresses',l(top100)?fmt(l(top100)[1],2)+'%':'—',top100?signed(H.change(top100,at,30),2,' pts · 30d'):cohortNote)+
       tile('Net exchange flow 30d',n30===null?'—':signed(n30,0,' '+asset),n30===null?safe(cmState):n30>0?'net deposits':'net withdrawals',n30===null?'':n30>0?'down':'up')+
       tile('MVRV',mv?fmt(mv[1],2):'—',mv?'market value ÷ holders\' cost basis · '+mv[0]:safe(cmState))+'</div>';
 
-    const reads=H.whoIsMoving({held1y,held2y,lth,sth,exch:ex,soprSth:S.sopr_usd_sth,soprLth:S.sopr_usd_lth,at,unit:asset});
+    const reads=H.whoIsMoving({held1y,held2y,lth,sth,exch:ex,soprSth:S.sopr_usd_sth,soprLth:S.sopr_usd_lth,revived,top100,at,unit:asset});
     const who=panel('Who appears to be moving coins','<div class="panel-body">'+(reads.length?reads.map(r=>'<div class="hs-read '+r.tone+'"><i></i><span>'+safe(r.text)+'</span></div>').join(''):'<span class="muted">Not enough data loaded for a read.</span>')+
       text('Inferred from coin movements. A coin moving is not a coin sold, wallet groupings are estimates, and none of this has shown trading value in this project\'s tests.')+'</div>','<span class="pill warn">INFERRED</span>');
 
@@ -1467,6 +1482,8 @@ if(typeof module!=='undefined')module.exports=HolderCore;
     const ageChart=panel('Supply by time since last move',need(bands?'<div class="panel-body">'+stacked(bands.rows)+'</div>':empty('The provider returned no age bands.')),'<span class="pill">'+safe(co?.source||'BTC only')+'</span>');
     const oldChart=panel('Share of supply unmoved for 1+ and 2+ years',need('<div class="panel-body">'+lines([{name:'1 year+',color:'#39f5a2',data:held1y||[]},{name:'2 years+',color:'#3fd8ff',data:held2y||[]}],{unit:'%'})+'</div>'));
     const lthChart=panel('Long-term vs short-term holder supply',need('<div class="panel-body">'+lines([{name:'Long-term (BTC)',color:'#b267ff',data:lth||[]},{name:'Short-term (BTC)',color:'#ffc24a',data:sth||[]}])+text('Split at roughly 155 days since the coins last moved (provider definition).')+'</div>'));
+    const topChart=panel('Share of supply in the largest addresses',need('<div class="panel-body">'+lines([{name:'Top 1,000',color:'#3fd8ff',data:top1k||[]},{name:'Top 100',color:'#b267ff',data:top100||[]},{name:'Top 10',color:'#ff6b8f',data:top10||[]}],{unit:'%'})+text('Addresses, not owners. Exchanges, custodians and ETFs hold many people\'s coins in a few large addresses, and one owner can use many addresses.')+'</div>'));
+    const revivedChart=panel('Old coins being spent, 30-day sum',need('<div class="panel-body">'+lines([{name:'Unmoved 1y+ then spent (BTC)',color:'#ffc24a',data:revived1y?H.rolling(H.upTo(revived1y,at),30):[]},{name:'Unmoved 2y+ then spent (BTC)',color:'#ff6b8f',data:revived?H.rolling(H.upTo(revived,at),30):[]}],{zero:true})+text('The closest free measure of older holders moving coins. Spent is not the same as sold: it includes transfers between a holder\'s own wallets.')+'</div>'));
     const cmBody=html=>cm?html:empty(cmState.startsWith('error')?'Coin Metrics file unavailable ('+cmState+').':'Loading Coin Metrics '+asset+' file (about 2 MB)…');
     const exChart=panel('Supply held on exchanges',cmBody('<div class="panel-body">'+lines([{name:'% of supply on exchanges',color:'#ff6b8f',data:exShare||[]}],{unit:'%'})+'</div>'),'<span class="pill">Coin Metrics community</span>');
     const flowChart=panel('Net exchange flow, 7-day sum',cmBody('<div class="panel-body">'+lines([{name:'Deposits − withdrawals ('+asset+')',color:'#ffc24a',data:ex?.net7||[]}],{zero:true})+text('Above zero = more coins deposited to exchanges than withdrawn. Exchange address labels are estimates and are revised.')+'</div>'));
@@ -1474,10 +1491,10 @@ if(typeof module!=='undefined')module.exports=HolderCore;
 
     const src=grid(['Data','Source','Latest at this date','Coverage'],[
       ['Exchange supply, flows, MVRV, price','<a href="https://github.com/coinmetrics/data" target="_blank" rel="noreferrer">Coin Metrics community data</a>',safe(l(cm?.SplyExNtv)?.[0]||cmState),'BTC and ETH, daily'],
-      ['Age bands, long/short-term holders, SOPR',safe(co?.source||'CoreCharts, BGeometrics fallback'),safe(co?.asOf&&co.asOf<=at?co.asOf:l(held1y)?.[0]||(asset==='ETH'?'not available':hs.cohortState)),'BTC only, daily']]);
-    return controls+tiles+who+'<div class="tables">'+ageChart+oldChart+'</div><div class="tables">'+lthChart+exChart+'</div><div class="tables">'+flowChart+priceChart+'</div>'+
+      ['Age bands, old coins spent, long/short-term holders, largest addresses, SOPR',safe(co?.source||'CoreCharts, BGeometrics fallback'),safe(co?.asOf&&co.asOf<=at?co.asOf:l(held1y)?.[0]||(asset==='ETH'?'not available':hs.cohortState)),'BTC only, daily']]);
+    return controls+tiles+who+'<div class="tables">'+ageChart+oldChart+'</div><div class="tables">'+revivedChart+lthChart+'</div><div class="tables">'+topChart+exChart+'</div><div class="tables">'+flowChart+priceChart+'</div>'+
       '<div class="full-panel">'+panel('Sources and limits',src+'<div class="panel-body">'+
-        text('What is missing on free data: breakdowns by wallet size (small holders vs whales), named entities (funds, miners, specific exchanges) and any holder-age data for ETH. Those need a paid provider such as Glassnode, CryptoQuant, Arkham or Nansen.')+
+        text('What is missing on free data: named entities (which fund, miner or exchange moved coins), balance bands for smaller holders, and any holder-age or large-address data for ETH. Those need a paid provider such as Glassnode, CryptoQuant, Arkham or Nansen.')+
         text('Age bands follow coins, not people: moving coins between your own wallets resets their age. Providers revise history, so replay shows today\'s version of past values.')+'</div>')+'</div>';
   }
 

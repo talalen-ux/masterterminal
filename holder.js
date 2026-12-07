@@ -82,6 +82,9 @@
     const ex=cm?H.exchangeSeries(cm,at):null;
     const held1y=bands?.held1y||(S.supply_share_ge_1y_pct?H.upTo(S.supply_share_ge_1y_pct,at):null), held2y=bands?.held2y||null;
     const lth=S.lth_supply_btc_soft, sth=S.sth_supply_btc_soft;
+    const scale=(series,k)=>series?series.map(r=>[r[0],r[1]*k]):null;
+    const top100=scale(S.addr_top100_wealth_share,100), top1k=scale(S.addr_top1k_wealth_share,100), top10=scale(S.addr_top10_wealth_share,100);
+    const revived=scale(S.revived_ge_2y_sats,1e-8), revived1y=scale(S.revived_ge_1y_sats,1e-8);
     const l=(s)=>s?H.lastOf(s,at):null;
     const controls='<div class="mx-bar"><div class="mx-row"><span class="mx-label">Asset</span>'+['BTC','ETH'].map(a=>'<button data-hs-asset="'+a+'" class="'+(asset===a?'active':'')+'">'+a+'</button>').join('')+
       '<span class="mx-label" style="margin-left:14px;width:auto">Window</span>'+[[90,'90D'],[365,'1Y'],[1095,'3Y'],[0,'All']].map(([d,t])=>'<button data-hs-range="'+d+'" class="'+(hs.range===d?'active':'')+'">'+t+'</button>').join('')+
@@ -95,10 +98,11 @@
       tile('Long-term holders',l(lth)?big(l(lth)[1])+' BTC':'—',lth?signed(H.pctChange(lth,at,30),2,'% · 30d'):cohortNote)+
       tile('Short-term holders',l(sth)?big(l(sth)[1])+' BTC':'—',sth?signed(H.pctChange(sth,at,30),2,'% · 30d'):cohortNote)+
       tile('On exchanges',l(exShare)?fmt(l(exShare)[1],2)+'%':'—',exShare?signed(H.change(exShare,at,30),2,' pts · 30d'):safe(cmState))+
+      tile('Top 100 addresses',l(top100)?fmt(l(top100)[1],2)+'%':'—',top100?signed(H.change(top100,at,30),2,' pts · 30d'):cohortNote)+
       tile('Net exchange flow 30d',n30===null?'—':signed(n30,0,' '+asset),n30===null?safe(cmState):n30>0?'net deposits':'net withdrawals',n30===null?'':n30>0?'down':'up')+
       tile('MVRV',mv?fmt(mv[1],2):'—',mv?'market value ÷ holders\' cost basis · '+mv[0]:safe(cmState))+'</div>';
 
-    const reads=H.whoIsMoving({held1y,held2y,lth,sth,exch:ex,soprSth:S.sopr_usd_sth,soprLth:S.sopr_usd_lth,at,unit:asset});
+    const reads=H.whoIsMoving({held1y,held2y,lth,sth,exch:ex,soprSth:S.sopr_usd_sth,soprLth:S.sopr_usd_lth,revived,top100,at,unit:asset});
     const who=panel('Who appears to be moving coins','<div class="panel-body">'+(reads.length?reads.map(r=>'<div class="hs-read '+r.tone+'"><i></i><span>'+safe(r.text)+'</span></div>').join(''):'<span class="muted">Not enough data loaded for a read.</span>')+
       text('Inferred from coin movements. A coin moving is not a coin sold, wallet groupings are estimates, and none of this has shown trading value in this project\'s tests.')+'</div>','<span class="pill warn">INFERRED</span>');
 
@@ -107,6 +111,8 @@
     const ageChart=panel('Supply by time since last move',need(bands?'<div class="panel-body">'+stacked(bands.rows)+'</div>':empty('The provider returned no age bands.')),'<span class="pill">'+safe(co?.source||'BTC only')+'</span>');
     const oldChart=panel('Share of supply unmoved for 1+ and 2+ years',need('<div class="panel-body">'+lines([{name:'1 year+',color:'#39f5a2',data:held1y||[]},{name:'2 years+',color:'#3fd8ff',data:held2y||[]}],{unit:'%'})+'</div>'));
     const lthChart=panel('Long-term vs short-term holder supply',need('<div class="panel-body">'+lines([{name:'Long-term (BTC)',color:'#b267ff',data:lth||[]},{name:'Short-term (BTC)',color:'#ffc24a',data:sth||[]}])+text('Split at roughly 155 days since the coins last moved (provider definition).')+'</div>'));
+    const topChart=panel('Share of supply in the largest addresses',need('<div class="panel-body">'+lines([{name:'Top 1,000',color:'#3fd8ff',data:top1k||[]},{name:'Top 100',color:'#b267ff',data:top100||[]},{name:'Top 10',color:'#ff6b8f',data:top10||[]}],{unit:'%'})+text('Addresses, not owners. Exchanges, custodians and ETFs hold many people\'s coins in a few large addresses, and one owner can use many addresses.')+'</div>'));
+    const revivedChart=panel('Old coins being spent, 30-day sum',need('<div class="panel-body">'+lines([{name:'Unmoved 1y+ then spent (BTC)',color:'#ffc24a',data:revived1y?H.rolling(H.upTo(revived1y,at),30):[]},{name:'Unmoved 2y+ then spent (BTC)',color:'#ff6b8f',data:revived?H.rolling(H.upTo(revived,at),30):[]}],{zero:true})+text('The closest free measure of older holders moving coins. Spent is not the same as sold: it includes transfers between a holder\'s own wallets.')+'</div>'));
     const cmBody=html=>cm?html:empty(cmState.startsWith('error')?'Coin Metrics file unavailable ('+cmState+').':'Loading Coin Metrics '+asset+' file (about 2 MB)…');
     const exChart=panel('Supply held on exchanges',cmBody('<div class="panel-body">'+lines([{name:'% of supply on exchanges',color:'#ff6b8f',data:exShare||[]}],{unit:'%'})+'</div>'),'<span class="pill">Coin Metrics community</span>');
     const flowChart=panel('Net exchange flow, 7-day sum',cmBody('<div class="panel-body">'+lines([{name:'Deposits − withdrawals ('+asset+')',color:'#ffc24a',data:ex?.net7||[]}],{zero:true})+text('Above zero = more coins deposited to exchanges than withdrawn. Exchange address labels are estimates and are revised.')+'</div>'));
@@ -114,10 +120,10 @@
 
     const src=grid(['Data','Source','Latest at this date','Coverage'],[
       ['Exchange supply, flows, MVRV, price','<a href="https://github.com/coinmetrics/data" target="_blank" rel="noreferrer">Coin Metrics community data</a>',safe(l(cm?.SplyExNtv)?.[0]||cmState),'BTC and ETH, daily'],
-      ['Age bands, long/short-term holders, SOPR',safe(co?.source||'CoreCharts, BGeometrics fallback'),safe(co?.asOf&&co.asOf<=at?co.asOf:l(held1y)?.[0]||(asset==='ETH'?'not available':hs.cohortState)),'BTC only, daily']]);
-    return controls+tiles+who+'<div class="tables">'+ageChart+oldChart+'</div><div class="tables">'+lthChart+exChart+'</div><div class="tables">'+flowChart+priceChart+'</div>'+
+      ['Age bands, old coins spent, long/short-term holders, largest addresses, SOPR',safe(co?.source||'CoreCharts, BGeometrics fallback'),safe(co?.asOf&&co.asOf<=at?co.asOf:l(held1y)?.[0]||(asset==='ETH'?'not available':hs.cohortState)),'BTC only, daily']]);
+    return controls+tiles+who+'<div class="tables">'+ageChart+oldChart+'</div><div class="tables">'+revivedChart+lthChart+'</div><div class="tables">'+topChart+exChart+'</div><div class="tables">'+flowChart+priceChart+'</div>'+
       '<div class="full-panel">'+panel('Sources and limits',src+'<div class="panel-body">'+
-        text('What is missing on free data: breakdowns by wallet size (small holders vs whales), named entities (funds, miners, specific exchanges) and any holder-age data for ETH. Those need a paid provider such as Glassnode, CryptoQuant, Arkham or Nansen.')+
+        text('What is missing on free data: named entities (which fund, miner or exchange moved coins), balance bands for smaller holders, and any holder-age or large-address data for ETH. Those need a paid provider such as Glassnode, CryptoQuant, Arkham or Nansen.')+
         text('Age bands follow coins, not people: moving coins between your own wallets resets their age. Providers revise history, so replay shows today\'s version of past values.')+'</div>')+'</div>';
   }
 

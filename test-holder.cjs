@@ -27,27 +27,32 @@ assert.deepEqual(ex.share,[['2026-01-01',10],['2026-01-02',11]]);
 assert.deepEqual(ex.net.map(r=>r[1]),[6,10,-6]);
 assert.equal(H.exchangeSeries(cm,'2026-01-01').net.length,1);
 
-// age bands: fractions are converted to percent, bands sum to 100, 1y+ and 2y+ are sums of the right cohorts
-const keys=H.BANDS.flatMap(b=>b.keys);
-const shares={hodl_1y_2y_share:.12,hodl_2y_3y_share:.10,hodl_3y_5y_share:.14,hodl_5y_7y_share:.08,hodl_7y_10y_share:.07,hodl_ge_10y_share:.17};
-const rest=(1-Object.values(shares).reduce((a,b)=>a+b,0))/(keys.length-6);
-const series=Object.fromEntries(keys.map(k=>[k,Array.from({length:40},(_,i)=>[day(i),(shares[k]??rest)])]));
+// age bands from the five "unmoved at least N years" thresholds (values as verified live: percent)
+const ge={supply_share_ge_1y_pct:65.8,supply_share_ge_2y_pct:54,supply_share_ge_3y_pct:44,supply_share_ge_5y_pct:31,supply_share_ge_10y_pct:17};
+const series=Object.fromEntries(Object.entries(ge).map(([k,v])=>[k,Array.from({length:40},(_,i)=>[day(i),v])]));
 const b=H.bandSeries(series,day(39));
 assert.equal(b.rows.length,40);
-assert(Math.abs(H.BANDS.reduce((t,x)=>t+b.rows.at(-1)[x.id],0)-100)<1e-9);
-assert(Math.abs(b.held1y.at(-1)[1]-68)<1e-9);
-assert(Math.abs(b.held2y.at(-1)[1]-56)<1e-9);
-assert.equal(H.bandSeries(series,day(5)).rows.length,6);
-const partial={...series};delete partial.hodl_ge_10y_share;
-assert.equal(H.bandSeries(partial,day(39)),null);      // a missing cohort means no bands, not understated ones
-const pctSeries=Object.fromEntries(keys.map(k=>[k,series[k].map(r=>[r[0],r[1]*100])]));
-assert(Math.abs(H.bandSeries(pctSeries,day(39)).held1y.at(-1)[1]-68)<1e-9);
+const lastRow=b.rows.at(-1);
+assert(Math.abs(H.BANDS.reduce((t,x)=>t+lastRow[x.id],0)-100)<1e-9);       // bands always sum to 100
+assert(Math.abs(lastRow.lt1y-34.2)<1e-9&&Math.abs(lastRow['1y2y']-11.8)<1e-9&&lastRow['10yplus']===17);
+assert.equal(b.held1y.at(-1)[1],65.8);
+assert.equal(b.held2y.at(-1)[1],54);
+assert.equal(H.bandSeries(series,day(5)).rows.length,6);                    // replay cut-off
+const partial={...series};delete partial.supply_share_ge_10y_pct;
+assert.equal(H.bandSeries(partial,day(39)),null);                           // a missing threshold means no bands
+const broken={...series,supply_share_ge_2y_pct:series.supply_share_ge_2y_pct.map((r,i)=>i===39?[r[0],70]:r)};
+assert.equal(H.bandSeries(broken,day(39)).rows.length,39);                  // inconsistent day (2y+ above 1y+) is dropped, not shown as a negative band
+assert.deepEqual(H.rolling([['a',1],['b',2],['c',3]],2),[['b',3],['c',5]]);
 
 // narrative read is driven by the numbers
 const falling=Array.from({length:40},(_,i)=>[day(i),70-i*0.05]);
 const lth=Array.from({length:40},(_,i)=>[day(i),14e6-i*5000]), sth=Array.from({length:40},(_,i)=>[day(i),5e6+i*5000]);
 const net30=[[day(39),25000]];
-const read=H.whoIsMoving({held1y:falling,held2y:null,lth,sth,exch:{net30},soprSth:[[day(39),0.97]],soprLth:null,at:day(39),unit:'BTC'});
+const revived=Array.from({length:70},(_,i)=>[day(i-30),i>=40?900:300]);
+const top100=Array.from({length:40},(_,i)=>[day(i),15.7+(i>=20?0.3:0)]);
+const read=H.whoIsMoving({held1y:falling,held2y:null,lth,sth,exch:{net30},soprSth:[[day(39),0.97]],soprLth:null,revived,top100,at:day(39),unit:'BTC'});
+assert(read.some(r=>/Long-dormant coins are waking up: 27,000 BTC.*3\.0×/.test(r.text)));
+assert(read.some(r=>/100 largest addresses added 0\.30 points/.test(r.text)));
 assert(read.some(r=>/older than one year are moving/.test(r.text)));
 assert(read.some(r=>/passing from seasoned holders/.test(r.text)));
 assert(read.some(r=>/took in a net 25,000 BTC/.test(r.text)));

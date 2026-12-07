@@ -6,10 +6,9 @@
 
 const CORECHARTS = 'https://corecharts.com/api/v1';
 const BGEOMETRICS = 'https://bitcoin-data.com/v1';
-const HODL_KEYS = ['hodl_lt_1d_share', 'hodl_1d_1w_share', 'hodl_1w_1m_share', 'hodl_1m_3m_share', 'hodl_3m_6m_share', 'hodl_6m_1y_share',
-  'hodl_1y_2y_share', 'hodl_2y_3y_share', 'hodl_3y_5y_share', 'hodl_5y_7y_share', 'hodl_7y_10y_share', 'hodl_ge_10y_share'];
-const COHORT_KEYS = ['lth_supply_btc_soft', 'sth_supply_btc_soft', 'supply_share_ge_1y_pct', 'supply_share_ge_5y_pct', 'supply_in_profit_btc', 'supply_in_loss_btc',
-  'sopr_usd_all', 'sopr_usd_sth', 'sopr_usd_lth', 'btc_price_usd'];
+const KEYS = ['supply_share_ge_1y_pct', 'supply_share_ge_2y_pct', 'supply_share_ge_3y_pct', 'supply_share_ge_5y_pct', 'supply_share_ge_10y_pct',
+  'lth_supply_btc_soft', 'sth_supply_btc_soft', 'supply_in_profit_btc', 'supply_in_loss_btc', 'sopr_usd_all', 'sopr_usd_sth', 'sopr_usd_lth',
+  'addr_top10_wealth_share', 'addr_top100_wealth_share', 'addr_top1k_wealth_share', 'revived_ge_1y_sats', 'revived_ge_2y_sats', 'revived_ge_5y_sats', 'liveliness'];
 const KEEP_DAYS = 1500;
 const UA = { 'user-agent': 'master-terminal-research/1.0', accept: 'application/json' };
 
@@ -42,7 +41,9 @@ async function corecharts(keys) {
     });
     if (!r.ok) { errors.push(`CoreCharts HTTP ${r.status}`); continue; }
     for (const [key, rows] of Object.entries(r.body.series || {})) { const s = normalize(rows); if (s.length) series[key] = s; }
-    for (const e of r.body.errors || []) errors.push(`CoreCharts: ${typeof e === 'string' ? e : JSON.stringify(e).slice(0, 120)}`);
+    // `errors` is an object keyed by metric (empty when all succeed); tolerate an array too.
+    const errs = r.body.errors;
+    for (const [k, v] of Array.isArray(errs) ? errs.entries() : Object.entries(errs || {})) errors.push(`CoreCharts ${k}: ${String(typeof v === 'string' ? v : JSON.stringify(v)).slice(0, 120)}`);
   }
   return { series, errors };
 }
@@ -81,18 +82,10 @@ module.exports = async (req, res) => {
       const meta = await getJson(`${CORECHARTS}/metrics/meta`).catch((e) => ({ error: String(e.message || e) }));
       const keys = Object.keys(meta.body?.metrics || {});
       report.corechartsMeta = { status: meta.status, acao: meta.acao, metrics: keys.length, error: meta.error, sample: keys.length ? undefined : meta.sample,
-        hodlKeys: keys.filter((k) => /hodl/.test(k)), cohortKeys: keys.filter((k) => /lth|sth|supply_share|supply_in|sopr/.test(k)).slice(0, 60) };
-      const raw = async (keys) => {
-        const r = await getJson(`${CORECHARTS}/metrics/series-daily/batch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ metric_keys: keys, resolution: '1d', include_kpi: false }) }).catch((e) => ({ status: 0, sample: String(e.message || e) }));
-        const body = r.body || {};
-        const shape = (v) => (Array.isArray(v) ? { array: v.length, first: String(JSON.stringify(v[0])).slice(0, 300), last: String(JSON.stringify(v.at(-1))).slice(0, 300) } : v && typeof v === 'object' ? { objectKeys: Object.keys(v).slice(0, 20), sample: String(JSON.stringify(v)).slice(0, 400) } : v);
-        return { status: r.status, topKeys: Object.keys(body), series: Object.fromEntries(Object.entries(body.series || {}).map(([k, v]) => [k, shape(v)])), errors: String(JSON.stringify(body.errors ?? null)).slice(0, 300), meta: String(JSON.stringify(body.meta ?? null)).slice(0, 300), sample: r.body ? undefined : r.sample };
-      };
-      report.rawSimple = await raw(['supply_share_ge_1y_pct', 'lth_supply_btc_soft']);
-      report.rawHodl = await raw(['hodl_waves']);
-      report.rawTop = await raw(['addr_top100_wealth_share', 'hodl_waves_econ_abs']);
-      report.metaEntries = Object.fromEntries(['hodl_waves', 'supply_share_ge_2y_pct', 'addr_top100_wealth_share', 'addr_top1_wealth_share', 'lth_supply_btc_soft'].map((k) => [k, meta.body?.metrics?.[k]]));
-      for (const path of ['long-term-hodler-supply-btc', 'short-term-hodler-supply-btc', 'lth-supply', 'sth-supply']) {
+        relatedKeys: keys.filter((k) => /revived|spent|addr_|liveliness|dormancy|cdd/.test(k)).slice(0, 80) };
+      const batch = await corecharts(KEYS).catch((e) => ({ errors: [String(e.message || e)], series: {} }));
+      report.corechartsBatch = { errors: batch.errors, returned: Object.keys(batch.series).length, missing: KEYS.filter((k) => !batch.series[k]), last: Object.fromEntries(Object.entries(batch.series).map(([k, v]) => [k, v.at(-1)])) };
+      for (const path of ['long-term-hodler-supply-btc', 'short-term-hodler-supply-btc']) {
         const r = await getJson(`${BGEOMETRICS}/${path}/last`).catch((e) => ({ status: 0, sample: String(e.message || e) }));
         report[`bgeometrics:${path}`] = { status: r.status, acao: r.acao, sample: r.sample };
       }
@@ -100,7 +93,7 @@ module.exports = async (req, res) => {
       res.statusCode = 200;
       return res.end(JSON.stringify(report, null, 1));
     }
-    let { series, errors } = await corecharts([...HODL_KEYS, ...COHORT_KEYS]);
+    let { series, errors } = await corecharts(KEYS);
     let source = 'CoreCharts (corecharts.com), daily';
     if (!Object.keys(series).length) {
       const fb = await bgeometricsFallback();
@@ -117,7 +110,7 @@ module.exports = async (req, res) => {
     res.statusCode = 200;
     return res.end(JSON.stringify({
       status: 'ok', source, asOf, series, errors,
-      notes: ['Age bands track when coins last moved on-chain, not who owns them.', 'Long/short-term holder split uses the provider\'s ~155-day definition (soft transition).', 'Providers may revise history.'],
+      notes: ['Age bands track when coins last moved on-chain, not who owns them.', 'Long/short-term holder split uses the provider\'s ~155-day definition (soft transition).', 'Top-address shares count addresses, not owners: one exchange or custodian can be many addresses, and one address can hold many customers\' coins.', 'Providers may revise history.'],
     }));
   } catch (err) {
     res.setHeader('cache-control', 'no-store');
