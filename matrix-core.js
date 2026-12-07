@@ -19,6 +19,14 @@
      TREND     state SURGING/BUILDING with close > EMA20 > EMA50  (long side), mirrored for short
      BREAKOUT  close at a new 55-bar closing high (long) / 55-bar low (short)
      REVERSAL  state BREAKING with RSI14 < 30 (long idea) / SURGING with RSI14 > 70 (short idea)
+     KNIFE     a pullback against a larger trend: rung FADING/BREAKING with RSI14 < 35 while the rung
+               three steps up has close > EMA20 > EMA50 (long idea); mirrored with RSI14 > 65 for short
+
+   Scale alignment: each rung votes 1 (m > 0) or 0 (m <= 0); the count of up votes over rungs with a read.
+   Pair swing type (last 100 aligned bars of the log ratio x): crossings = times x crosses its mean;
+     half-life from x_t - x_{t-1} = b (x_{t-1} - mean) + e, HL = -ln2 / ln(1 + b) when -1 < b < 0.
+     OSCILLATING when crossings >= 8 and HL <= 25 bars, otherwise DIVERGING. Thresholds are this project's own.
+   Tide: over a basket at one rung, hot = members with m >= 0.5, dead = members with m <= -0.5.
 */
 const MatrixCore=(function(){
   const HOUR=3600000, DAY=86400000;
@@ -139,7 +147,8 @@ const MatrixCore=(function(){
       if(state==='BREAKING'&&r<30)engines.push({engine:'REVERSAL',side:'long'});
       if(state==='SURGING'&&r>70)engines.push({engine:'REVERSAL',side:'short'});
     }
-    return {m,a,state,arrow,rsi:r,engines,barTime:bars[n][0],bars:c.length};
+    const trend=e20!==null&&e50!==null?(c[n]>e20&&e20>e50?1:c[n]<e20&&e20<e50?-1:0):0;
+    return {m,a,state,arrow,rsi:r,trend,engines,barTime:bars[n][0],bars:c.length};
   }
 
   /** All rungs for one market. candles = {'1h':[...],'1d':[...]} raw parsed candles; now = epoch ms. */
@@ -150,6 +159,12 @@ const MatrixCore=(function(){
       const bars=aggregate(base,baseMs,rung.ms);
       out[rung.id]=bars.length?readRung(bars):null;
     }
+    RUNGS.forEach((rung,i)=>{
+      const r=out[rung.id], hi=out[RUNGS[Math.min(i+3,RUNGS.length-1)].id];
+      if(!r||!hi||hi===r||r.rsi===null)return;
+      if((r.state==='FADING'||r.state==='BREAKING')&&r.rsi<35&&hi.trend===1)r.engines.push({engine:'KNIFE',side:'long'});
+      if((r.state==='BUILDING'||r.state==='SURGING')&&r.rsi>65&&hi.trend===-1)r.engines.push({engine:'KNIFE',side:'short'});
+    });
     return out;
   }
 
@@ -172,9 +187,29 @@ const MatrixCore=(function(){
     const ra=[],rb=[];for(let i=1;i<al.length;i++){ra.push(Math.log(al[i][1]/al[i-1][1]));rb.push(Math.log(al[i][2]/al[i-1][2]));}
     const sa=stdev(ra),sb=stdev(rb),ma=mean(ra),mb=mean(rb);
     const rho=sa>0&&sb>0?ra.reduce((t,v,i)=>t+(v-ma)*(rb[i]-mb),0)/((ra.length-1)*sa*sb):null;
-    return {z:(lr.at(-1)-mean(lr))/s,rho,n:al.length,asOf:al.at(-1)[0]};
+    const mu=mean(lr), x=lr.map(v=>v-mu);
+    let crossings=0, sxy=0, sxx=0;
+    for(let i=1;i<x.length;i++){if(x[i]*x[i-1]<0)crossings++;sxy+=x[i-1]*(x[i]-x[i-1]);sxx+=x[i-1]*x[i-1];}
+    const slope=sxx>0?sxy/sxx:0, halfLife=slope<0&&slope>-1?-Math.LN2/Math.log(1+slope):null;
+    const swing=crossings>=8&&halfLife!==null&&halfLife<=25?'OSCILLATING':'DIVERGING';
+    return {z:(lr.at(-1)-mu)/s,rho,n:al.length,asOf:al.at(-1)[0],crossings,halfLife,swing,bond:rho===null?null:rho>=0.8?'TIGHT':rho>=0.5?'LOOSE':'WEAK'};
   }
 
-  return {RUNGS,STATES,HOUR,DAY,classify,parseUniverse,parseCandles,closed,aggregate,momentumAt,stateOf,readRung,readMarket,groupRead,pairStat,rsi,ema};
+  /** Binary vote per rung: up when the 3-bar move is positive. */
+  function alignment(read){
+    let up=0,n=0;
+    for(const rung of RUNGS){const r=read?.[rung.id];if(!r)continue;n++;if(r.m>0)up++;}
+    return n?{up,down:n-up,n}:null;
+  }
+  /** Breadth of a basket at one rung. members: [{name, read}]. */
+  function tide(members,rungId){
+    const rs=members.map(x=>({name:x.name,m:x.read?.[rungId]?.m})).filter(x=>Number.isFinite(x.m));
+    if(rs.length<3)return null;
+    const hot=rs.filter(x=>x.m>=0.5).length, dead=rs.filter(x=>x.m<=-0.5).length, n=rs.length;
+    const lead=rs.reduce((a,b)=>b.m>a.m?b:a);
+    return {hot,dead,n,lead:lead.name,balance:(hot-dead)/n,label:hot/n>=0.6?'TIDE IN':dead/n>=0.6?'TIDE OUT':'TIDE MIXED'};
+  }
+
+  return {RUNGS,STATES,HOUR,DAY,alignment,tide,classify,parseUniverse,parseCandles,closed,aggregate,momentumAt,stateOf,readRung,readMarket,groupRead,pairStat,rsi,ema};
 })();
 if(typeof module!=='undefined')module.exports=MatrixCore;

@@ -1019,6 +1019,14 @@ setLive(true);
      TREND     state SURGING/BUILDING with close > EMA20 > EMA50  (long side), mirrored for short
      BREAKOUT  close at a new 55-bar closing high (long) / 55-bar low (short)
      REVERSAL  state BREAKING with RSI14 < 30 (long idea) / SURGING with RSI14 > 70 (short idea)
+     KNIFE     a pullback against a larger trend: rung FADING/BREAKING with RSI14 < 35 while the rung
+               three steps up has close > EMA20 > EMA50 (long idea); mirrored with RSI14 > 65 for short
+
+   Scale alignment: each rung votes 1 (m > 0) or 0 (m <= 0); the count of up votes over rungs with a read.
+   Pair swing type (last 100 aligned bars of the log ratio x): crossings = times x crosses its mean;
+     half-life from x_t - x_{t-1} = b (x_{t-1} - mean) + e, HL = -ln2 / ln(1 + b) when -1 < b < 0.
+     OSCILLATING when crossings >= 8 and HL <= 25 bars, otherwise DIVERGING. Thresholds are this project's own.
+   Tide: over a basket at one rung, hot = members with m >= 0.5, dead = members with m <= -0.5.
 */
 const MatrixCore=(function(){
   const HOUR=3600000, DAY=86400000;
@@ -1139,7 +1147,8 @@ const MatrixCore=(function(){
       if(state==='BREAKING'&&r<30)engines.push({engine:'REVERSAL',side:'long'});
       if(state==='SURGING'&&r>70)engines.push({engine:'REVERSAL',side:'short'});
     }
-    return {m,a,state,arrow,rsi:r,engines,barTime:bars[n][0],bars:c.length};
+    const trend=e20!==null&&e50!==null?(c[n]>e20&&e20>e50?1:c[n]<e20&&e20<e50?-1:0):0;
+    return {m,a,state,arrow,rsi:r,trend,engines,barTime:bars[n][0],bars:c.length};
   }
 
   /** All rungs for one market. candles = {'1h':[...],'1d':[...]} raw parsed candles; now = epoch ms. */
@@ -1150,6 +1159,12 @@ const MatrixCore=(function(){
       const bars=aggregate(base,baseMs,rung.ms);
       out[rung.id]=bars.length?readRung(bars):null;
     }
+    RUNGS.forEach((rung,i)=>{
+      const r=out[rung.id], hi=out[RUNGS[Math.min(i+3,RUNGS.length-1)].id];
+      if(!r||!hi||hi===r||r.rsi===null)return;
+      if((r.state==='FADING'||r.state==='BREAKING')&&r.rsi<35&&hi.trend===1)r.engines.push({engine:'KNIFE',side:'long'});
+      if((r.state==='BUILDING'||r.state==='SURGING')&&r.rsi>65&&hi.trend===-1)r.engines.push({engine:'KNIFE',side:'short'});
+    });
     return out;
   }
 
@@ -1172,10 +1187,30 @@ const MatrixCore=(function(){
     const ra=[],rb=[];for(let i=1;i<al.length;i++){ra.push(Math.log(al[i][1]/al[i-1][1]));rb.push(Math.log(al[i][2]/al[i-1][2]));}
     const sa=stdev(ra),sb=stdev(rb),ma=mean(ra),mb=mean(rb);
     const rho=sa>0&&sb>0?ra.reduce((t,v,i)=>t+(v-ma)*(rb[i]-mb),0)/((ra.length-1)*sa*sb):null;
-    return {z:(lr.at(-1)-mean(lr))/s,rho,n:al.length,asOf:al.at(-1)[0]};
+    const mu=mean(lr), x=lr.map(v=>v-mu);
+    let crossings=0, sxy=0, sxx=0;
+    for(let i=1;i<x.length;i++){if(x[i]*x[i-1]<0)crossings++;sxy+=x[i-1]*(x[i]-x[i-1]);sxx+=x[i-1]*x[i-1];}
+    const slope=sxx>0?sxy/sxx:0, halfLife=slope<0&&slope>-1?-Math.LN2/Math.log(1+slope):null;
+    const swing=crossings>=8&&halfLife!==null&&halfLife<=25?'OSCILLATING':'DIVERGING';
+    return {z:(lr.at(-1)-mu)/s,rho,n:al.length,asOf:al.at(-1)[0],crossings,halfLife,swing,bond:rho===null?null:rho>=0.8?'TIGHT':rho>=0.5?'LOOSE':'WEAK'};
   }
 
-  return {RUNGS,STATES,HOUR,DAY,classify,parseUniverse,parseCandles,closed,aggregate,momentumAt,stateOf,readRung,readMarket,groupRead,pairStat,rsi,ema};
+  /** Binary vote per rung: up when the 3-bar move is positive. */
+  function alignment(read){
+    let up=0,n=0;
+    for(const rung of RUNGS){const r=read?.[rung.id];if(!r)continue;n++;if(r.m>0)up++;}
+    return n?{up,down:n-up,n}:null;
+  }
+  /** Breadth of a basket at one rung. members: [{name, read}]. */
+  function tide(members,rungId){
+    const rs=members.map(x=>({name:x.name,m:x.read?.[rungId]?.m})).filter(x=>Number.isFinite(x.m));
+    if(rs.length<3)return null;
+    const hot=rs.filter(x=>x.m>=0.5).length, dead=rs.filter(x=>x.m<=-0.5).length, n=rs.length;
+    const lead=rs.reduce((a,b)=>b.m>a.m?b:a);
+    return {hot,dead,n,lead:lead.name,balance:(hot-dead)/n,label:hot/n>=0.6?'TIDE IN':dead/n>=0.6?'TIDE OUT':'TIDE MIXED'};
+  }
+
+  return {RUNGS,STATES,HOUR,DAY,alignment,tide,classify,parseUniverse,parseCandles,closed,aggregate,momentumAt,stateOf,readRung,readMarket,groupRead,pairStat,rsi,ema};
 })();
 if(typeof module!=='undefined')module.exports=MatrixCore;
 
@@ -1187,7 +1222,7 @@ if(typeof module!=='undefined')module.exports=MatrixCore;
   const C=MatrixCore, API='https://api.hyperliquid.xyz/info';
   const MAX_CRYPTO=30, MAX_TOTAL=72, MIN_LISTED_VOLUME=100000, SPACING=1400, CANDLE_TTL=30*60000;
   const mx={status:'idle',error:'',universe:[],reads:new Map(),candles:new Map(),done:0,total:0,loadedAt:0,
-            cls:'All',rung:'1H',engine:'All',open:null,started:false,timer:null,gen:0,pairKey:'',pairs:[]};
+            cls:'All',rung:'1H',engine:'All',liquid:false,open:null,started:false,timer:null,gen:0,pairKey:'',pairs:[]};
   const classes=['All','Stocks','Indices','Commodities','FX','Crypto'];
   const tones={SURGING:'s2',BUILDING:'s1',QUIET:'s0',FADING:'sm1',BREAKING:'sm2'};
   const arrows={up:'▲',down:'▼',flat:'·'};
@@ -1255,6 +1290,20 @@ if(typeof module!=='undefined')module.exports=MatrixCore;
     }
   }
   function refresh(){if(state.page==='Sector Matrix')render();}
+  /** Console feeds: pairs among the ten most-traded crypto perps, and macro breadth, both from loaded candles. */
+  let deckKey='',deckPairs=[];
+  mx.deckPairs=function(rung){
+    const key=rung+':'+mx.done;if(key===deckKey)return deckPairs;
+    const def=C.RUNGS.find(r=>r.id===rung), baseMs=def.base==='1h'?C.HOUR:C.DAY, now=Date.now();
+    const top=mx.universe.filter(u=>u.assetClass==='Crypto'&&mx.candles.has(u.coin)).slice(0,10).map(u=>({u,bars:C.aggregate(C.closed(mx.candles.get(u.coin)[def.base]||[],baseMs,now),baseMs,def.ms)}));
+    const out=[];
+    for(let i=0;i<top.length;i++)for(let j=i+1;j<top.length;j++){const p=C.pairStat(top[i].bars,top[j].bars);if(p&&p.rho!==null&&p.rho>=0.5)out.push({a:top[i].u.name,b:top[j].u.name,...p});}
+    deckKey=key;deckPairs=out.sort((x,y)=>Math.abs(y.z)-Math.abs(x.z));
+    return deckPairs;
+  };
+  mx.deckTide=function(rung){
+    return C.tide(mx.universe.filter(u=>['Indices','Commodities','FX'].includes(u.assetClass)).map(u=>({name:u.name,read:mx.reads.get(u.coin)})),rung);
+  };
   function ensure(){
     if(!state.live||mx.started)return;
     mx.started=true;setTimeout(run,0);
@@ -1266,6 +1315,7 @@ if(typeof module!=='undefined')module.exports=MatrixCore;
   const cell=r=>r?'<td class="mx-cell '+tones[r.state]+'" title="'+r.state+' · move '+fmt(r.m,2)+'σ · '+r.bars+' bars">'+arrows[r.arrow]+'</td>':'<td class="mx-cell na" title="Not enough closed bars">–</td>';
   const chip=(label,r)=>'<span class="mx-chip '+(r?tones[r.state]:'na')+'">'+label+' '+(r?arrows[r.arrow]+' '+r.state:'–')+'</span>';
   const tab=(attr,value,label,active)=>'<button data-mx-'+attr+'="'+safe(value)+'" class="'+(active?'active':'')+'">'+label+'</button>';
+  const align=read=>{const a=C.alignment(read);return a?'<td class="number '+(a.up===a.n?'up':a.up===0?'down':'')+'" title="Rungs whose 3-bar move is positive">'+a.up+' / '+a.n+'</td>':'<td class="muted">—</td>';};
   const hasEngine=(read,rung,engine)=>!!read?.[rung]?.engines.some(e=>engine==='All'||e.engine===engine.toUpperCase());
   const nextRung=id=>{const i=C.RUNGS.findIndex(r=>r.id===id);return C.RUNGS[Math.min(i+2,C.RUNGS.length-1)].id;};
 
@@ -1293,13 +1343,14 @@ if(typeof module!=='undefined')module.exports=MatrixCore;
     if(mx.status==='error')return panel('Sector Matrix',empty('Hyperliquid data is unavailable ('+mx.error+'). Nothing is substituted. ')+'<div class="panel-body"><button data-mx-retry="1">Retry</button></div>');
     if(!mx.universe.length)return panel('Sector Matrix',empty('Loading the Hyperliquid market list…'));
     const all=rows(), inClass=all.filter(r=>mx.cls==='All'||r.assetClass===mx.cls);
-    const shown=inClass.filter(r=>(!mx.open||r.group===mx.open)&&(mx.engine==='All'||hasEngine(r.read,mx.rung,mx.engine)));
+    const liquid=new Set([...inClass].sort((a,b)=>b.volume-a.volume).slice(0,15).map(r=>r.coin));
+    const shown=inClass.filter(r=>(!mx.open||r.group===mx.open)&&(mx.engine==='All'||hasEngine(r.read,mx.rung,mx.engine))&&(!mx.liquid||liquid.has(r.coin)));
     const count=f=>all.filter(f).length;
     const second=nextRung(mx.rung);
 
     const classTabs=classes.map(c=>tab('class',c,c+' <b>'+count(r=>c==='All'||r.assetClass===c)+'</b>',mx.cls===c)).join('');
     const rungTabs=C.RUNGS.map(r=>tab('rung',r.id,r.id+' <b>'+inClass.filter(x=>x.read?.[r.id]&&x.read[r.id].state!=='QUIET').length+'</b>',mx.rung===r.id)).join('');
-    const engineTabs=['All','Trend','Breakout','Reversal'].map(e=>tab('engine',e,e+(e==='All'?'':' <b>'+inClass.filter(x=>hasEngine(x.read,mx.rung,e)).length+'</b>'),mx.engine===e)).join('');
+    const engineTabs=['All','Trend','Breakout','Reversal','Knife'].map(e=>tab('engine',e,e+(e==='All'?'':' <b>'+inClass.filter(x=>hasEngine(x.read,mx.rung,e)).length+'</b>'),mx.engine===e)).join('')+tab('liquid','1','Liquid 15',mx.liquid);
 
     const groups=new Map();for(const r of inClass)(groups.get(r.group)||groups.set(r.group,[]).get(r.group)).push(r);
     const cards=[...groups].map(([name,members])=>{
@@ -1308,17 +1359,17 @@ if(typeof module!=='undefined')module.exports=MatrixCore;
         '<span class="mx-card-states">'+chip(mx.rung,g1)+chip(second,g2)+'</span><span class="mx-card-names">'+safe(members.slice(0,6).map(m=>m.name).join(' · '))+(members.length>6?' …':'')+'</span></button>';
     }).join('');
 
-    const head=['Market','Group','Price','24h','Funding APR',...C.RUNGS.map(r=>r.id),'Labels @ '+mx.rung];
+    const head=['Market','Group','Price','24h','Funding APR',...C.RUNGS.map(r=>r.id),'Scales up','Labels @ '+mx.rung];
     const table='<div class="table-wrap"><table class="data-table mx-table"><thead><tr>'+head.map(h=>'<th scope="col">'+safe(h)+'</th>').join('')+'</tr></thead><tbody>'+
       shown.map(r=>'<tr><td><strong>'+safe(r.name)+'</strong>'+(r.dex?' <span class="muted">'+safe(r.dex)+'</span>':'')+'</td><td class="muted">'+safe(r.group)+'</td><td class="number">'+fmt(r.mark,r.mark<10?4:2)+'</td>'+
         '<td class="number '+tone(r.change)+'">'+pct(r.change)+'</td><td class="number">'+(Number.isFinite(r.funding)?fmt(r.funding*24*365*100,1)+'%':'—')+'</td>'+
         (r.read===undefined?'<td colspan="'+C.RUNGS.length+'" class="muted">queued…</td>':r.read===null?'<td colspan="'+C.RUNGS.length+'" class="muted">candles unavailable</td>':C.RUNGS.map(g=>cell(r.read[g.id])).join(''))+
-        '<td>'+((r.read?.[mx.rung]?.engines||[]).map(e=>'<span class="pill '+(e.side==='long'?'up':'down')+'">'+e.engine+' '+e.side+'</span>').join(' ')||'<span class="muted">—</span>')+'</td></tr>').join('')+
+        align(r.read)+'<td>'+((r.read?.[mx.rung]?.engines||[]).map(e=>'<span class="pill '+(e.side==='long'?'up':'down')+'">'+e.engine+' '+e.side+'</span>').join(' ')||'<span class="muted">—</span>')+'</td></tr>').join('')+
       '</tbody></table></div>';
 
     const pairs=pairsFor(inClass.filter(r=>!mx.open||r.group===mx.open),mx.rung);
-    const pairTable=pairs.length?grid(['Pair','Group','Ratio z-score','ρ returns','Bars','Read'],pairs.map(p=>[
-      '<strong>'+safe(p.a.name+' / '+p.b.name)+'</strong>',safe(p.group),'<span class="'+(p.z>0?'up':'down')+'">'+fmt(p.z,2)+'</span>',fmt(p.rho,2),p.n,
+    const pairTable=pairs.length?grid(['Pair','Group','Ratio z-score','ρ returns','Bond','Swing','Half-life','Bars','Read'],pairs.map(p=>[
+      '<strong>'+safe(p.a.name+' / '+p.b.name)+'</strong>',safe(p.group),'<span class="'+(p.z>0?'up':'down')+'">'+fmt(p.z,2)+'</span>',fmt(p.rho,2),p.bond,'<span class="'+(p.swing==='OSCILLATING'?'up':'warn')+'">'+p.swing+'</span>',p.halfLife?fmt(p.halfLife,1)+' bars':'—',p.n,
       safe(Math.abs(p.z)<1.5?'inside normal range':p.z>0?p.a.name+' rich vs '+p.b.name:p.a.name+' cheap vs '+p.b.name)])):empty('No correlated pairs with enough aligned bars yet.');
 
     const progress=mx.status==='loading'?'Loading candles '+mx.done+' / '+mx.total+' (rate-limited to stay inside Hyperliquid limits)':'Loaded '+mx.done+' markets · '+new Date(mx.loadedAt).toISOString().slice(11,16)+' UTC';
@@ -1326,11 +1377,13 @@ if(typeof module!=='undefined')module.exports=MatrixCore;
       '<div class="mx-row"><span class="mx-label">Engine</span>'+engineTabs+'<span class="pill">'+safe(progress)+'</span></div></div>'+
       '<div class="mx-cards">'+cards+'</div>'+
       panel((mx.open||mx.cls)+' · state matrix',table,'<div class="mx-legend">'+C.STATES.map(s=>'<span class="mx-chip '+tones[s]+'">'+s+'</span>').join('')+'<span class="muted">▲▼ change in the move</span>'+(mx.open?'<button data-mx-group="">Show all groups</button>':'')+'</div>')+
-      '<div class="full-panel">'+panel('Pair screen · within group · '+mx.rung,pairTable)+'</div>'+
+      '<div class="full-panel">'+panel('Pair engine · within group · '+mx.rung,pairTable)+'</div>'+
       '<div class="full-panel">'+panel('Method and limits','<div class="panel-body">'+
         text('Universe: markets listed on Hyperliquid. All listed stock, index, commodity and FX perps above $100k daily volume, plus the 30 most-traded crypto perps. Grouping is this project\'s own symbol map; unrecognised names go to an "Other" group.')+
         text('State per rung: the last three closed bars\' move divided by that rung\'s own volatility (50 bars). SURGING ≥ +1.5σ, BUILDING ≥ +0.5σ, QUIET, FADING ≤ −0.5σ, BREAKING ≤ −1.5σ. The arrow is the change in that move versus three bars earlier. 3H, 6H, 2D and 3D are built from hourly and daily bars.')+
         text('Labels: TREND = state with price above EMA20 above EMA50 (or the mirror). BREAKOUT = new 55-bar closing high or low. REVERSAL = BREAKING with RSI below 30, or SURGING with RSI above 70.')+
+        text('KNIFE = a pullback against a larger trend: this rung FADING or BREAKING with RSI below 35 while the rung three steps up is in an uptrend (mirrored for shorts). "Scales up" counts the rungs whose three-bar move is positive, a simple up-or-down vote per timeframe. Liquid 15 keeps the fifteen most-traded markets in the selected class.')+
+        text('Pair engine: bond is TIGHT at return correlation ≥ 0.8 and LOOSE at ≥ 0.5. Swing is OSCILLATING when the log ratio crossed its mean at least 8 times in the window with a half-life of 25 bars or less, otherwise DIVERGING. A stretched ratio in a diverging pair is more likely a break than a reversion candidate. Size the two legs to equal notional if you study one.')+
         text('These are screening labels with no measured edge on these markets. In this project\'s own tests on crypto daily data, trend and breakout rules beat holding and dip-buying rules lost to it. Pair z-scores describe the last 100 bars and are not arbitrage signals. Stock and commodity perps trade around the clock and can gap from their underlying markets when those are closed. Order routing is disabled.')+'</div>')+'</div>';
   }
 
@@ -1339,12 +1392,14 @@ if(typeof module!=='undefined')module.exports=MatrixCore;
     if('mxClass' in d){mx.cls=d.mxClass;mx.open=null;}
     else if('mxRung' in d)mx.rung=d.mxRung;
     else if('mxEngine' in d)mx.engine=d.mxEngine;
+    else if('mxLiquid' in d)mx.liquid=!mx.liquid;
     else if('mxGroup' in d)mx.open=mx.open===d.mxGroup||!d.mxGroup?null:d.mxGroup;
     else if('mxRetry' in d){mx.started=false;clearInterval(mx.timer);mx.status='idle';}
     else return;
     mx.pairKey='';render();
   });
   extraPages['Sector Matrix']=body;
+  mx.start=ensure;
   window.sectorMatrix=mx; // inspection handle for tests and the bridge consoles
 })();
 
@@ -1650,8 +1705,14 @@ if(typeof module!=='undefined')module.exports=HolderCore;
   /* ---------- left consoles ---------- */
   function pairs(){return pairUniverse.map(([a,b])=>({a,b,p:pair(a,b)})).filter(r=>r.p&&Number.isFinite(r.p.z));}
   const short=id=>String(id).replace(/USDT$/,'').replace('DCOILWTICO','WTI').replace('DEXUSEU','EURUSD');
+  /* One shape for both sources: live Hyperliquid crypto pairs when loaded, else the archived daily ratios. */
+  function deckPairs(){
+    const sm=window.sectorMatrix;
+    if(state.live&&sm){sm.start();const live=sm.deckPairs('1H');if(live.length>=3)return {src:'HL crypto · 1H',list:live.map(p=>({a:p.a,b:p.b,p:{z:p.z,rank:null,date:new Date(p.asOf).toISOString().slice(0,16).replace('T',' ')+'Z',bond:p.bond,swing:p.swing}}))};}
+    return {src:'252 obs',list:pairs()};
+  }
   function pairMap(){
-    const list=pairs();
+    const {src,list}=deckPairs();
     if(!list.length)return box('Pair map · no data','<div class="sub">No aligned pairs at this date.</div>','c-plain');
     const top=[...list].sort((x,y)=>Math.abs(y.p.z)-Math.abs(x.p.z)).slice(0,7),ext=top[0],zmax=Math.abs(ext.p.z)||1;
     let g='';
@@ -1664,11 +1725,17 @@ if(typeof module!=='undefined')module.exports=HolderCore;
     });
     g+='<rect x="93" y="55" width="14" height="14" fill="#2f9bff"/><rect x="98" y="60" width="4" height="4" fill="#fff"/>';
     const side=ext.p.z<0?'low':'high';
-    return box('● Ratio map · 252 obs','<svg viewBox="0 0 200 124" role="img" aria-label="Pair ratio map">'+g+'</svg>'+
+    return box('● Ratio map · '+src,'<svg viewBox="0 0 200 124" role="img" aria-label="Pair ratio map">'+g+'</svg>'+
       '<div class="sub" style="text-align:left">'+safe(short(ext.a)+'/'+short(ext.b))+' '+side+' · z '+fmt(ext.p.z,2)+'</div>','c-plain','Deep Cheap');
   }
   function bond(){
-    const list=pairs();
+    const {src,list}=deckPairs();
+    if(list.length&&list[0].p.rank===null){
+      const r=[...list].sort((x,y)=>Math.abs(y.p.z)-Math.abs(x.p.z))[0],z=r.p.z;
+      const call=z<=-2?'Deep low':z<=-1?'Low':z>=2?'Deep high':z>=1?'High':'In range';
+      return box('The read · widest gap','<div class="bond"><div class="slot">'+safe(short(r.a)+' / '+short(r.b))+'</div><div class="call'+(z>=1?' hot':'')+'">'+call+'</div>'+
+        '<div class="slot">Z '+fmt(z,2)+' · '+safe(r.p.swing.toLowerCase())+'</div><div class="chip">'+safe(r.p.bond)+'</div><div class="sub">'+safe(src)+' · low ≠ cheap</div></div>','c-yellow','Sector Matrix');
+    }
     if(!list.length)return box('The read · widest gap','<div class="sub">No aligned pairs at this date.</div>','c-yellow');
     const r=[...list].sort((x,y)=>Math.abs(y.p.rank-50)-Math.abs(x.p.rank-50))[0],k=r.p.rank;
     const call=k<=10?'Deep low':k<=30?'Low':k>=90?'Deep high':k>=70?'High':'Mid range';
@@ -1695,10 +1762,16 @@ if(typeof module!=='undefined')module.exports=HolderCore;
 
   /* ---------- right consoles ---------- */
   function scope(){
-    const r=risk();
     let arc='';
+    const sm=window.sectorMatrix,t=state.live&&sm?sm.deckTide('1D'):null;
     for(let i=0;i<27;i++){const a=Math.PI*(1-i/26),t=i/26,c=t<.42?'#ff5b6e':t<.5?'#ffa24a':t<.58?'#ffe81a':t<.68?'#b6e85a':'#27d6b4';
       arc+='<rect x="'+(100+78*Math.cos(a)-3).toFixed(1)+'" y="'+(92-78*Math.sin(a)-3).toFixed(1)+'" width="6" height="6" fill="'+c+'"/>';}
+    if(t){
+      const ang=Math.PI*(1-(t.balance+1)/2),x=100+66*Math.cos(ang),y=92-66*Math.sin(ang); // more hot swings left, more dead swings right
+      return box('Tide scope · macro','<div class="scope"><svg viewBox="0 0 200 100" role="img" aria-label="'+t.hot+' hot, '+t.dead+' dead of '+t.n+'">'+arc+'<line x1="100" y1="92" x2="'+(200-x).toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="#fff" stroke-width="4" stroke-linecap="round"/><rect x="95" y="87" width="10" height="10" rx="2" fill="#fff"/></svg>'+
+        '<div class="big">'+t.label+'</div><div class="lead">Leads · '+safe(t.lead)+'</div><div class="foot"><span>'+t.hot+' hot</span><span>'+t.n+' names · 1D</span><span>'+t.dead+' dead</span></div></div>','','Sector Matrix');
+    }
+    const r=risk();
     if(!r)return box('Risk scope · macro','<div class="scope"><svg viewBox="0 0 200 100">'+arc+'</svg><div class="lead">No reading</div><div class="sub">Needs VIX, S&amp;P 500 and US 10Y at this date.</div></div>');
     const names=['','Tide calm','Tide mixed','Tide rough','Tide stress'];
     const ang=Math.PI*(r.level-.5)/4, x=100-66*Math.cos(ang), y=92-66*Math.sin(ang); // stress swings left, calm right

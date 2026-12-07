@@ -82,4 +82,34 @@ const p=C.pairStat(a,b2);
 assert(p.z<-3&&p.rho>0.3&&p.n===100);
 assert.equal(C.pairStat(a.slice(0,30),b2),null);
 
-console.log('Passed classification, payload parsing, closed-bar aggregation, momentum states, causality, engines, group and pair checks.');
+
+// scale alignment: one up-or-down vote per rung with a read
+assert.deepEqual(C.alignment({'1H':{m:1},'2H':{m:-0.2},'1D':{m:0.1},'3D':null}),{up:2,down:1,n:3});
+assert.equal(C.alignment({}),null);
+// tide: breadth of a basket, needs at least three reads
+const basket=[['A',2],['B',0.7],['C',-1],['D',0.1]].map(([name,m])=>({name,read:{'1D':{m}}}));
+assert.deepEqual(C.tide(basket,'1D'),{hot:2,dead:1,n:4,lead:'A',balance:0.25,label:'TIDE MIXED'});
+assert.equal(C.tide(basket.slice(0,2),'1D'),null);
+assert.equal(C.tide(basket.map(x=>({name:x.name,read:{'1D':{m:1}}})),'1D').label,'TIDE IN');
+// pair swing type: a mean-reverting ratio oscillates, a drifting one diverges
+{
+  const mk=f=>Array.from({length:100},(_,i)=>[i*H,1,1,1,f(i),1]);
+  const base=mk(i=>100*Math.exp(0.01*Math.sin(i*1.7)+0.004*Math.cos(i*0.9)));
+  const osc=C.pairStat(mk(i=>100*Math.exp(0.01*Math.sin(i*1.7)+0.004*Math.cos(i*0.9)+0.02*Math.sin(i*0.8))),base);
+  assert.equal(osc.swing,'OSCILLATING');assert.ok(osc.crossings>=8&&osc.halfLife<=25);
+  const div=C.pairStat(mk(i=>100*Math.exp(0.01*Math.sin(i*1.7)+0.004*Math.cos(i*0.9)+0.003*i)),base);
+  assert.equal(div.swing,'DIVERGING');
+  assert.ok(['TIGHT','LOOSE','WEAK'].includes(osc.bond));
+}
+// knife: needs a pullback on the low rung AND an uptrend three rungs up; never appears without the higher trend
+{
+  const now=400*D, hours=[], days=[];
+  for(let i=0;i<24*120;i++){const t=now-(24*120-i)*H, up=100*Math.exp(0.0006*i), drop=i>24*120-8?Math.exp(-0.004*(i-(24*120-8))):1;hours.push([t,1,1e9,0.0001,up*drop*(1+0.002*Math.sin(i)),1]);}
+  const r=C.readMarket({'1h':hours,'1d':days},now);
+  const knife=r['1H'].engines.some(e=>e.engine==='KNIFE'&&e.side==='long');
+  assert.equal(knife,r['1H'].rsi<35&&['FADING','BREAKING'].includes(r['1H'].state)&&r['4H'].trend===1);
+  assert.ok(knife,'expected a knife label on a sharp dip inside an hourly uptrend');
+  const flat=C.readMarket({'1h':hours.map((b,i)=>[b[0],1,1e9,0.0001,100*(1+0.002*Math.sin(i)),1]),'1d':[]},now);
+  assert.ok(!Object.values(flat).some(x=>x&&x.engines.some(e=>e.engine==='KNIFE')));
+}
+console.log('Passed classification, payload parsing, closed-bar aggregation, momentum states, causality, engines, group, pair, alignment, tide and knife checks.');

@@ -51,8 +51,14 @@
   /* ---------- left consoles ---------- */
   function pairs(){return pairUniverse.map(([a,b])=>({a,b,p:pair(a,b)})).filter(r=>r.p&&Number.isFinite(r.p.z));}
   const short=id=>String(id).replace(/USDT$/,'').replace('DCOILWTICO','WTI').replace('DEXUSEU','EURUSD');
+  /* One shape for both sources: live Hyperliquid crypto pairs when loaded, else the archived daily ratios. */
+  function deckPairs(){
+    const sm=window.sectorMatrix;
+    if(state.live&&sm){sm.start();const live=sm.deckPairs('1H');if(live.length>=3)return {src:'HL crypto · 1H',list:live.map(p=>({a:p.a,b:p.b,p:{z:p.z,rank:null,date:new Date(p.asOf).toISOString().slice(0,16).replace('T',' ')+'Z',bond:p.bond,swing:p.swing}}))};}
+    return {src:'252 obs',list:pairs()};
+  }
   function pairMap(){
-    const list=pairs();
+    const {src,list}=deckPairs();
     if(!list.length)return box('Pair map · no data','<div class="sub">No aligned pairs at this date.</div>','c-plain');
     const top=[...list].sort((x,y)=>Math.abs(y.p.z)-Math.abs(x.p.z)).slice(0,7),ext=top[0],zmax=Math.abs(ext.p.z)||1;
     let g='';
@@ -65,11 +71,17 @@
     });
     g+='<rect x="93" y="55" width="14" height="14" fill="#2f9bff"/><rect x="98" y="60" width="4" height="4" fill="#fff"/>';
     const side=ext.p.z<0?'low':'high';
-    return box('● Ratio map · 252 obs','<svg viewBox="0 0 200 124" role="img" aria-label="Pair ratio map">'+g+'</svg>'+
+    return box('● Ratio map · '+src,'<svg viewBox="0 0 200 124" role="img" aria-label="Pair ratio map">'+g+'</svg>'+
       '<div class="sub" style="text-align:left">'+safe(short(ext.a)+'/'+short(ext.b))+' '+side+' · z '+fmt(ext.p.z,2)+'</div>','c-plain','Deep Cheap');
   }
   function bond(){
-    const list=pairs();
+    const {src,list}=deckPairs();
+    if(list.length&&list[0].p.rank===null){
+      const r=[...list].sort((x,y)=>Math.abs(y.p.z)-Math.abs(x.p.z))[0],z=r.p.z;
+      const call=z<=-2?'Deep low':z<=-1?'Low':z>=2?'Deep high':z>=1?'High':'In range';
+      return box('The read · widest gap','<div class="bond"><div class="slot">'+safe(short(r.a)+' / '+short(r.b))+'</div><div class="call'+(z>=1?' hot':'')+'">'+call+'</div>'+
+        '<div class="slot">Z '+fmt(z,2)+' · '+safe(r.p.swing.toLowerCase())+'</div><div class="chip">'+safe(r.p.bond)+'</div><div class="sub">'+safe(src)+' · low ≠ cheap</div></div>','c-yellow','Sector Matrix');
+    }
     if(!list.length)return box('The read · widest gap','<div class="sub">No aligned pairs at this date.</div>','c-yellow');
     const r=[...list].sort((x,y)=>Math.abs(y.p.rank-50)-Math.abs(x.p.rank-50))[0],k=r.p.rank;
     const call=k<=10?'Deep low':k<=30?'Low':k>=90?'Deep high':k>=70?'High':'Mid range';
@@ -96,10 +108,16 @@
 
   /* ---------- right consoles ---------- */
   function scope(){
-    const r=risk();
     let arc='';
+    const sm=window.sectorMatrix,t=state.live&&sm?sm.deckTide('1D'):null;
     for(let i=0;i<27;i++){const a=Math.PI*(1-i/26),t=i/26,c=t<.42?'#ff5b6e':t<.5?'#ffa24a':t<.58?'#ffe81a':t<.68?'#b6e85a':'#27d6b4';
       arc+='<rect x="'+(100+78*Math.cos(a)-3).toFixed(1)+'" y="'+(92-78*Math.sin(a)-3).toFixed(1)+'" width="6" height="6" fill="'+c+'"/>';}
+    if(t){
+      const ang=Math.PI*(1-(t.balance+1)/2),x=100+66*Math.cos(ang),y=92-66*Math.sin(ang); // more hot swings left, more dead swings right
+      return box('Tide scope · macro','<div class="scope"><svg viewBox="0 0 200 100" role="img" aria-label="'+t.hot+' hot, '+t.dead+' dead of '+t.n+'">'+arc+'<line x1="100" y1="92" x2="'+(200-x).toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="#fff" stroke-width="4" stroke-linecap="round"/><rect x="95" y="87" width="10" height="10" rx="2" fill="#fff"/></svg>'+
+        '<div class="big">'+t.label+'</div><div class="lead">Leads · '+safe(t.lead)+'</div><div class="foot"><span>'+t.hot+' hot</span><span>'+t.n+' names · 1D</span><span>'+t.dead+' dead</span></div></div>','','Sector Matrix');
+    }
+    const r=risk();
     if(!r)return box('Risk scope · macro','<div class="scope"><svg viewBox="0 0 200 100">'+arc+'</svg><div class="lead">No reading</div><div class="sub">Needs VIX, S&amp;P 500 and US 10Y at this date.</div></div>');
     const names=['','Tide calm','Tide mixed','Tide rough','Tide stress'];
     const ang=Math.PI*(r.level-.5)/4, x=100-66*Math.cos(ang), y=92-66*Math.sin(ang); // stress swings left, calm right
