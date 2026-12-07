@@ -137,6 +137,7 @@
       '<span>No model approved · probabilities shown are archived research, not signals</span><span>Clean-room reconstruction from public observations · proprietary methods not recovered</span><span>Order routing disabled</span>');
   }
 
+  let lastPage=null;
   function renderBridge(){
     try{
       put('#console-left',pairMap()+bond()+clock());
@@ -144,6 +145,7 @@
       wires();
       const o=ny(Date.now()),line='ET · '+session(o)+' · '+(state.live?'live':'replay');
       const dl=$('#deck-line');if(dl&&dl.textContent!==line)dl.textContent=line;
+      if(lastPage!==state.page){lastPage=state.page;const act=$('#navigation .nav-btn.active');if(act&&act.scrollIntoView)act.scrollIntoView({inline:'center',block:'nearest'});const ws=$('#workspace');if(ws)ws.scrollTop=0;const st=$('.bridge-stage');if(st)st.scrollTop=0;}
       const lm=$('#live-mode'),label=state.live?'LIVE · ON':'LIVE · OFF';if(lm&&lm.textContent!==label)lm.textContent=label;
     }catch(err){console.error('bridge',err);}
   }

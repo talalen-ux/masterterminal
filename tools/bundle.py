@@ -39,6 +39,8 @@ def main():
     out = ROOT / "dist"
     out.mkdir(exist_ok=True)
     (out / "index.html").write_text(page)
+    for extra in sorted((ROOT / "public").glob("*")):  # app icons, manifest, service worker
+        (out / extra.name).write_bytes(extra.read_bytes())
     print(f"Wrote dist/index.html ({len(page):,} characters)")
 
 
