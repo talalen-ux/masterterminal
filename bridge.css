@@ -101,3 +101,12 @@ footer{background:rgba(7,6,26,.9);border-top:1px solid var(--border)}
 .mx-row .pill{white-space:normal}
 .mx-card-states .mx-chip{white-space:normal}
 @media(max-width:780px){.mx-legend{font-size:9px}.panel-head{min-width:0}.mx-table th,.mx-table td{padding:6px 6px}}
+
+/* Holder Supply */
+.hs-tiles{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.hs-chart{display:block;width:100%;height:auto}.hs-axis{font:9px var(--mono);fill:var(--soft)}
+.hs-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font:10px var(--mono);color:var(--mute);margin-top:6px}
+.hs-legend i{display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:2px;vertical-align:-1px}.hs-legend b{color:var(--text);font-weight:500}
+.hs-read{display:flex;gap:9px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--border);font-size:12px;line-height:1.5}.hs-read:first-child{border-top:0}
+.hs-read i{flex:none;width:8px;height:8px;border-radius:50%;margin-top:5px;background:var(--soft)}.hs-read.up i{background:var(--green)}.hs-read.down i{background:var(--red)}
+.tables{align-items:start}

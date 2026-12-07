@@ -20,13 +20,14 @@ const available=(id,at)=>{
 const marketNames={BTCUSDT:'BTC',ETHUSDT:'ETH',LTCUSDT:'LTC',SP500:'SPX',NASDAQCOM:'NASDAQ',DCOILWTICO:'WTI',DEXUSEU:'EUR/USD',DGS10:'US10Y',VIX:'VIX',STABLE:'STABLE',DOM:'DOM*'};
 const groups=[
  ['Market',['Global Observatory','Sector Matrix','DEFCON','Deep Cheap','Pairs Matrix']],
- ['Research',['Fractal DNA','Market Clock','Dynamic Stochastic','Market Memory','Atom Valuation']],
+ ['Research',['Holder Supply','Fractal DNA','Market Clock','Dynamic Stochastic','Market Memory','Atom Valuation']],
  ['Review',['Conditional Scenarios','Asymmetry Scanner','Truth Ledger']]
 ];
-const icons=['◫','▦','◈','◒','⋮','◇','◷','∿','▤','⊙','⑂','⇅','≡'];
+const icons=['◫','▦','◈','◒','⋮','⛁','◇','◷','∿','▤','⊙','⑂','⇅','≡'];
 const pageMeta={
  'Global Observatory':['MARKET WORKSPACE','Cross-asset structure and historical replay'],
  'Sector Matrix':['HYPERLIQUID MARKETS','Momentum state per timeframe for every listed sector, with engine labels and pairs'],
+ 'Holder Supply':['ON-CHAIN SUPPLY','How long coins have sat unmoved, long- vs short-term holders, and exchange balances'],
  'DEFCON':['MACRO RISK','Volatility, equity momentum and rate pressure'],
  'Deep Cheap':['RELATIVE VALUATION','Historical percentiles for aligned price ratios'],
  'Pairs Matrix':['RELATIVE MARKETS','Common-date ratios and return correlations'],
@@ -249,7 +250,7 @@ function render(){
   else if(state.page==='Asymmetry Scanner')body=asymmetry();
   else if(state.page==='Truth Ledger')body=ledger();
   else if(state.page in extraPages)body=extraPages[state.page]();
-  else if(state.page==='Sector Matrix')body=panel('Sector Matrix',empty('Workspace is loading.'));
+  else if(!(state.page in layouts))body=panel(state.page,empty('Workspace is loading.'));
   else{
     const kind=layouts[state.page];
     body=panel(state.page,kind==='scenarios'?scenarioBody(state.market,true):'<div id="live-analytics">'+clockBody(kind)+'</div>',
