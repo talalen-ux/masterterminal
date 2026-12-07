@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<title>Global Fractal Intelligence Terminal</title>
+<style>/* EMBED_STYLE */</style>
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar">
+ <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>FRACTAL</strong><small>INTELLIGENCE TERMINAL</small></div></div>
+ <nav id="navigation" aria-label="Research modules"></nav>
+ <div class="sidebar-bottom"><span class="dot"></span> Research environment<small>ORDER ROUTING DISABLED</small></div>
+</aside>
+<main>
+ <header class="top"><div class="crumb">Workspace <span>/</span> <strong id="crumb">Global Observatory</strong></div><div class="top-actions"><label class="replay">Replay date <input id="asof" type="date" min="2021-01-01" aria-label="Historical replay date"></label><button id="reset" title="Return to latest snapshot">Latest</button><button id="live-mode" type="button" aria-pressed="false">Live</button><span class="status"><i class="dot"></i><span id="mode-status">CONNECTING</span></span></div></header>
+ <div id="ticker" class="ticker" aria-label="Market ticker"></div>
+ <section class="workspace" id="workspace"></section>
+ <footer>Global Fractal Intelligence <span>UTC source times · read-only research</span></footer>
+</main>
+</div>
+<script id="dataset" type="application/json">/* EMBED_DATA */</script>
+<script>/* EMBED_LIVE */</script>
+<script>/* EMBED_APP */</script>
+</body>
+</html>
