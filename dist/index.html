@@ -1330,7 +1330,7 @@ const HolderCore=(function(){
       else if(d1>=0.3)add('up','Supply is ageing: the share unmoved for over a year rose '+f(d1)+' points in 30 days. Holders from a year ago are mostly sitting tight.');
       else add('flat','The share of supply unmoved for over a year is steady ('+f(d1)+' points in 30 days).');
     }
-    if(d2!==null&&d2<=-0.2)add('down','The two-year-plus share also fell ('+f(d2)+' points in 30 days), so some of the movement is from long-dormant coins.');
+    if(d2!==null&&d2<=-0.2)add('down',(d1!==null&&d1<=-0.3?'The two-year-plus share also fell':'The two-year-plus share fell')+' ('+f(d2)+' points in 30 days), so long-dormant coins are among those moving.');
     if(revived){
       // revived = coins dormant 2+ years that moved, in BTC per day
       const r=upTo(revived,at);
